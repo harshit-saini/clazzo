@@ -24,7 +24,7 @@ interface Invoice {
   dueDate: string;
   status: "PENDING" | "PARTIAL" | "PAID" | "OVERDUE" | "CANCELLED";
   period?: string | null;
-  student: { id: string; name: string };
+  student: { id: string; name: string; guardianPhone?: string | null };
   orgUnit?: { id: string; name: string } | null;
   payments: { amount: string }[];
 }
@@ -230,7 +230,7 @@ export function FeesPage() {
 
       {paying && <RecordPaymentModal invoice={paying} onClose={() => setPaying(null)} onRecorded={reload} />}
       {linking && (
-        <PaymentLinkModal invoiceId={linking.id} studentName={linking.student.name} onClose={() => setLinking(null)} />
+        <PaymentLinkModal invoiceId={linking.id} studentName={linking.student.name} guardianPhone={linking.student.guardianPhone} onClose={() => setLinking(null)} />
       )}
       {showGenerate && <GenerateInvoicesModal onClose={() => setShowGenerate(false)} onDone={reload} />}
     </div>

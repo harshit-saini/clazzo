@@ -206,7 +206,7 @@ export default async function feeRoutes(fastify: FastifyInstance) {
     const [rows, total, everyMatch] = await Promise.all([
       prisma.feeInvoice.findMany({
         where,
-        include: { student: { select: { id: true, name: true } }, payments: true, orgUnit: { select: { id: true, name: true } } },
+        include: { student: { select: { id: true, name: true, guardianPhone: true } }, payments: true, orgUnit: { select: { id: true, name: true } } },
         orderBy: [{ dueDate: "asc" }, { id: "asc" }],
         take,
         skip,

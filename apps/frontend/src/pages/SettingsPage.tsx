@@ -1,32 +1,29 @@
 import { useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError, api, fieldErrors } from "../lib/api";
-import { useApiData } from "../lib/useApiData";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { FormField, TextInput } from "../components/FormField";
 import { PageHeader } from "../components/PageHeader";
 import { useToast } from "../components/ToastContext";
 import { CodeInput } from "../components/CodeInput";
-
-interface Institute {
-  id: string;
-  name: string;
-  type: string;
-}
+import { InstituteSettings } from "./settings/InstituteSettings";
 
 /** Account settings for both the staff dashboard and the student portal. */
 export function SettingsPage() {
   useDocumentTitle("Settings");
   const { identity, refresh } = useAuth();
-  const isOwner = identity?.kind === "STAFF" && identity.role === "OWNER";
+  const staffRole = identity?.kind === "STAFF" ? identity.role : null;
+  const isOwner = staffRole === "OWNER";
 
   return (
     <div>
-      <PageHeader title="Settings" subtitle="Your account details." />
-      <div className="stack-lg" style={{ maxWidth: 520 }}>
-        <ProfileCard onSaved={refresh} />
-        <EmailCard onChanged={refresh} />
-        {isOwner && <InstituteCard />}
+      <PageHeader title="Settings" subtitle={isOwner ? "Your account and your institute." : "Your account details."} />
+      <div className="stack-lg" style={{ maxWidth: 760 }}>
+        <div className="stack-lg" style={{ maxWidth: 520 }}>
+          <ProfileCard onSaved={refresh} />
+          <EmailCard onChanged={refresh} />
+        </div>
+        {staffRole && <InstituteSettings role={staffRole} />}
       </div>
     </div>
   );
@@ -151,49 +148,5 @@ function EmailCard({ onChanged }: { onChanged: () => Promise<void> }) {
         </form>
       )}
     </div>
-  );
-}
-
-function InstituteCard() {
-  const showToast = useToast();
-  const { data, reload } = useApiData<Institute>(() => api.get<Institute>("/api/institute"));
-  const [name, setName] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const current = name ?? data?.name ?? "";
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await api.patch("/api/institute", { name: current });
-      reload();
-      setName(null);
-      showToast("Institute name updated.");
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not save.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form className="card card-md" onSubmit={handleSubmit}>
-      <h2 className="section-title">Your institute</h2>
-      <p className="text-muted" style={{ margin: 0 }}>
-        This name appears on invites and on the emails parents receive.
-      </p>
-      <FormField label="Institute name" required>
-        <TextInput required autoComplete="organization" value={current} onChange={(e) => setName(e.target.value)} />
-      </FormField>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <div>
-        <button type="submit" className="btn btn-primary" disabled={busy || !data || current.trim() === data.name}>
-          {busy ? "Saving…" : "Save name"}
-        </button>
-      </div>
-    </form>
   );
 }
