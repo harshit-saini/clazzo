@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, api, getToken, setToken, setUnauthorizedHandler } from "../lib/api";
+import { setAppTimeZone } from "../lib/format";
 
 export interface StaffIdentity {
   kind: "STAFF";
@@ -8,6 +9,7 @@ export interface StaffIdentity {
   email: string;
   role: "OWNER" | "TEACHER" | "ACCOUNTANT";
   instituteId: string;
+  institute?: { id: string; name: string; timezone: string; logoUrl: string | null };
 }
 
 export interface StudentIdentity {
@@ -17,7 +19,18 @@ export interface StudentIdentity {
   email: string;
 }
 
-export type Identity = StaffIdentity | StudentIdentity;
+/** A parent/guardian — sees every child whose guardian email is theirs. */
+export interface GuardianIdentity {
+  kind: "GUARDIAN";
+  id: string;
+  name: string;
+  email: string;
+}
+
+export type Identity = StaffIdentity | StudentIdentity | GuardianIdentity;
+
+/** Where each kind of account lives in the app. */
+export const HOME_FOR: Record<Identity["kind"], string> = { STAFF: "/dashboard", STUDENT: "/portal", GUARDIAN: "/guardian" };
 
 interface AuthContextValue {
   identity: Identity | null;
@@ -61,6 +74,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // wrong code typed on the login page is also a 401, but isn't an "expiry".
   const identityRef = useRef<Identity | null>(null);
   identityRef.current = identity;
+
+  // Staff see dates in their institute's time zone (a teacher travelling
+  // still means "today" at school); students and guardians use their own.
+  useEffect(() => {
+    setAppTimeZone(identity?.kind === "STAFF" ? identity.institute?.timezone : undefined);
+  }, [identity]);
 
   const refresh = useCallback(async () => {
     if (!getToken()) {

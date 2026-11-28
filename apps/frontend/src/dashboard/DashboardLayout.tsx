@@ -1,6 +1,6 @@
 import { useAuth } from "../auth/AuthContext";
 import { AppShell, type NavItem } from "../components/AppShell";
-import { HomeIcon, UsersIcon, GraduationCapIcon, BookIcon, FeeIcon, ShieldCheckIcon } from "../icons";
+import { HomeIcon, UsersIcon, GraduationCapIcon, BookIcon, FeeIcon, ShieldCheckIcon, BarChartIcon } from "../icons";
 
 type Role = "OWNER" | "TEACHER" | "ACCOUNTANT";
 
@@ -15,6 +15,7 @@ const NAV_ITEMS: (NavItem & { roles: Role[] })[] = [
   { to: "/dashboard/structure", label: "Structure", icon: <GraduationCapIcon size={ICON_SIZE} />, roles: ["OWNER", "TEACHER"] },
   { to: "/dashboard/courses", label: "Subjects", icon: <BookIcon size={ICON_SIZE} />, roles: ["OWNER", "TEACHER"] },
   { to: "/dashboard/fees", label: "Fees", icon: <FeeIcon size={ICON_SIZE} />, roles: ["OWNER", "ACCOUNTANT"] },
+  { to: "/dashboard/reports", label: "Reports", icon: <BarChartIcon size={ICON_SIZE} />, roles: ["OWNER", "TEACHER", "ACCOUNTANT"] },
   { to: "/dashboard/staff", label: "Staff", icon: <ShieldCheckIcon size={ICON_SIZE} />, roles: ["OWNER"] },
 ];
 
@@ -23,5 +24,14 @@ export function DashboardLayout() {
   const role = identity?.kind === "STAFF" ? identity.role : null;
   const navItems = NAV_ITEMS.filter((item) => role && item.roles.includes(role));
 
-  return <AppShell brand="Clazzo" navItems={navItems} settingsTo="/dashboard/settings" />;
+  const institute = identity?.kind === "STAFF" ? identity.institute : undefined;
+  return (
+    <AppShell
+      brand={institute?.logoUrl ? institute.name : "Clazzo"}
+      brandSubtitle={institute?.logoUrl ? undefined : institute?.name}
+      brandLogo={institute?.logoUrl}
+      navItems={navItems}
+      settingsTo="/dashboard/settings"
+    />
+  );
 }

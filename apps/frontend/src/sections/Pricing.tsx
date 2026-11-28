@@ -43,7 +43,7 @@ export function Pricing() {
           ))}
         </div>
         <p style={{ textAlign: "center", margin: "28px 0 0", fontSize: 13, color: "var(--color-text-muted)" }}>
-          Early-access terms may change. Clazzo does not process fee payments; institutes record the payments they
+          Early-access terms may change. Online fee payments go through Razorpay at its standard fees; institutes can also record the payments they
           receive.
         </p>
       </div>

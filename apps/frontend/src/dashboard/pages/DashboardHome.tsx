@@ -4,7 +4,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { api } from "../../lib/api";
 import { useApiData } from "../../lib/useApiData";
 import { useDocumentTitle } from "../../lib/useDocumentTitle";
-import { formatTimeRange, formatWeekday, isoDay, rupees } from "../../lib/format";
+import { formatTimeRange, formatWeekday, isoDay, rupees, nowHHMM } from "../../lib/format";
 import { AsyncState } from "../../components/AsyncState";
 import { StatCard } from "../../components/StatCard";
 import { EmptyState } from "../../components/EmptyState";
@@ -39,11 +39,6 @@ interface SessionRow {
 
 // For a class today, comparing HH:mm against the clock is enough to tell
 // whether an unmarked slot has already passed; earlier days are always late.
-function nowHHMM() {
-  const now = new Date();
-  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-}
-
 function isLate(session: SessionRow) {
   if (session.markedCount >= session.enrolledCount) return false;
   const today = isoDay(0);
@@ -55,8 +50,8 @@ function isLate(session: SessionRow) {
 
 function minutesUntil(hhmm: string) {
   const [h, m] = hhmm.split(":").map(Number);
-  const now = new Date();
-  return h * 60 + m - (now.getHours() * 60 + now.getMinutes());
+  const [nh, nm] = nowHHMM().split(":").map(Number);
+  return h * 60 + m - (nh * 60 + nm);
 }
 
 function untilLabel(mins: number) {

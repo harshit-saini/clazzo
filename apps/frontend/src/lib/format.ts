@@ -20,11 +20,47 @@ export function formatWeekday(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 }
 
-/** YYYY-MM-DD for `daysFromToday` (negative = past), in UTC to match how the API keys dates. */
+// The time zone "today" is decided in. Staff use their institute's zone
+// (set by AuthContext from /me); everyone else uses the device's own.
+let appTimeZone: string | undefined;
+
+export function setAppTimeZone(tz: string | undefined) {
+  appTimeZone = tz || undefined;
+}
+
+export function getAppTimeZone(): string {
+  return appTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+function partsNow(tz = getAppTimeZone()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
+  return { date: `${get("year")}-${get("month")}-${get("day")}`, time: `${get("hour")}:${get("minute")}` };
+}
+
+/** YYYY-MM-DD for `daysFromToday` (negative = past), where "today" is in the app's time zone. */
 export function isoDay(daysFromToday = 0): string {
-  const d = new Date();
+  const d = new Date(`${partsNow().date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + daysFromToday);
   return d.toISOString().slice(0, 10);
+}
+
+/** The current wall-clock time in the app's time zone, "HH:mm" (24-hour) like stored class times. */
+export function nowHHMM(): string {
+  return partsNow().time;
+}
+
+/** "YYYY-MM" for this month in the app's time zone. */
+export function isoMonth(): string {
+  return isoDay(0).slice(0, 7);
 }
 
 export function rupees(value: string | number): string {

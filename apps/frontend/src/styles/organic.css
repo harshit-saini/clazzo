@@ -1146,3 +1146,70 @@ body {
   .mk-hero-split .mk-hero-intro { text-align: center; margin-inline: auto; }
   .mk-hero-split .mk-cta-row { justify-content: center; }
 }
+
+/* Institute branding in the sidebar */
+.nav-brand-custom::before { display: none; }
+.nav-brand-logo { width: 34px; height: 34px; border-radius: 10px; object-fit: contain; background: var(--color-surface); box-shadow: var(--shadow-sm); flex-shrink: 0; }
+.nav-brand-text { display: grid; line-height: 1.15; min-width: 0; }
+.nav-brand-sub { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
+.sync-banner { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); position: static; border-radius: 14px; margin-bottom: 16px; }
+
+/* ── Attendance calendar ─────────────────────────────────────────────── */
+.cal { background: var(--color-surface); border-radius: 24px; box-shadow: var(--shadow-sm); padding: 18px; max-width: 520px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.cal-title { font-size: 17px; margin: 0; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.cal-dow { font-size: 11.5px; font-weight: 600; text-align: center; color: var(--color-text-muted); padding-bottom: 2px; }
+.cal-day {
+  position: relative; aspect-ratio: 1; min-height: 38px; border-radius: 14px; border: 1px solid var(--color-divider);
+  background: var(--color-bg); color: var(--color-text); font: inherit; font-weight: 700; font-size: 14px; cursor: pointer;
+  display: grid; place-items: center; padding: 0;
+}
+.cal-day:disabled { cursor: default; color: var(--color-text-muted); font-weight: 500; }
+.cal-present, .cal-swatch.cal-present { background: var(--pastel-mint); color: var(--pastel-mint-ink); border-color: transparent; }
+.cal-absent, .cal-swatch.cal-absent { background: var(--pastel-pink); color: var(--pastel-pink-ink); border-color: transparent; }
+.cal-late, .cal-swatch.cal-late { background: var(--pastel-lemon); color: var(--pastel-lemon-ink); border-color: transparent; }
+.cal-excused, .cal-swatch.cal-excused { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); border-color: transparent; }
+.cal-today { box-shadow: inset 0 0 0 2px var(--color-ink); }
+.cal-selected { outline: 3px solid var(--color-accent-500); outline-offset: 1px; }
+.cal-count { position: absolute; top: 3px; right: 5px; font-size: 9.5px; font-weight: 700; opacity: 0.8; }
+.cal-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 14px; font-size: 13px; }
+.cal-key { display: inline-flex; align-items: center; gap: 6px; }
+.cal-swatch { width: 14px; height: 14px; border-radius: 5px; display: inline-block; }
+.cal-pct { font-weight: 700; margin-left: auto; }
+
+/* ── Printable receipt ───────────────────────────────────────────────── */
+.receipt { background: var(--color-surface); border-radius: 24px; box-shadow: var(--shadow-sm); padding: 28px; max-width: 640px; display: grid; gap: 18px; }
+.receipt-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.receipt-logo { width: 56px; height: 56px; border-radius: 14px; object-fit: contain; }
+.receipt-inst { font-size: 22px; margin: 0; }
+.receipt-no { text-align: right; }
+.receipt-amount { display: flex; justify-content: space-between; align-items: baseline; padding: 16px 18px; border-radius: 18px; background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.receipt-amount strong { font-size: 28px; color: var(--color-text); }
+.receipt-dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0; font-size: 14.5px; }
+.receipt-dl dt { color: var(--color-text-muted); }
+.receipt-dl dd { margin: 0; font-weight: 600; }
+.receipt-foot { font-size: 12px; border-top: 1px solid var(--color-divider); padding-top: 12px; }
+@media print {
+  .app-shell-sidebar, .app-shell-toggle, .bottom-nav, .app-topbar-avatar, .no-print, .offline-banner, .toast-stack, .install-card, .skip-link { display: none !important; }
+  body { background: #fff !important; }
+  .app-shell-main { padding: 0 !important; max-width: none !important; }
+  .receipt { box-shadow: none; border: 1px solid #ccc; }
+}
+
+/* ── Guardian portal ─────────────────────────────────────────────────── */
+.gp-child-card { padding: 22px; gap: 10px; background: var(--pastel-lavender); }
+.gp-grid > .gp-child-card:nth-child(6n+2) { background: var(--pastel-mint); }
+.gp-grid > .gp-child-card:nth-child(6n+3) { background: var(--pastel-sky); }
+.gp-grid > .gp-child-card:nth-child(6n+4) { background: var(--pastel-peach); }
+.gp-grid > .gp-child-card:nth-child(6n+5) { background: var(--pastel-lemon); }
+.gp-grid > .gp-child-card:nth-child(6n+6) { background: var(--pastel-pink); }
+.gp-child-head { display: flex; align-items: center; gap: 12px; }
+.gp-child-name { font-family: var(--font-heading); font-size: 18px; margin: 0; }
+.gp-child-inst { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-text-muted); }
+.gp-logo { width: 22px; height: 22px; border-radius: 6px; object-fit: contain; background: var(--color-surface); }
+.gp-section { margin-bottom: 32px; }
+.gp-access-card { display: grid; gap: 12px; max-width: 640px; }
+.gp-access-card p { margin: 0; font-size: 14px; }
+.gp-payments { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.gp-payments li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; color: var(--color-text-muted); }

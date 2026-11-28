@@ -5,9 +5,9 @@ import { AttendanceIcon, CalendarIcon, FeeIcon, HomeIcon, SchoolIcon, ShieldChec
 const features: { icon: ComponentType<{ size?: number }>; title: string; body: string }[] = [
   { icon: CalendarIcon, title: "Today and this week", body: "See the next seven days of classes across all your institutes, with cancelled classes clearly marked." },
   { icon: AttendanceIcon, title: "Attendance history", body: "Filter by subject or month. Late counts as present, and the page explains each status." },
-  { icon: FeeIcon, title: "Fees at a glance", body: "See invoices, what has been paid and what is overdue. Payments are made to your institute directly." },
+  { icon: FeeIcon, title: "Fees at a glance", body: "See invoices, what has been paid and what is overdue — and pay online when your institute allows it." },
   { icon: SchoolIcon, title: "More than one institute", body: "One login shows every institute that has added your email, such as school plus a tuition centre." },
-  { icon: ShieldCheckIcon, title: "Guardian consent", body: "For students under 18, a parent or guardian approves access with an emailed code and can withdraw it at any time." },
+  { icon: ShieldCheckIcon, title: "Guardian consent", body: "Parents log in with their own email to follow every child's attendance and fees, and approve or withdraw a child's access." },
   { icon: HomeIcon, title: "Works like an app", body: "Add Clazzo to your phone's home screen and open it like any other app." },
 ];
 

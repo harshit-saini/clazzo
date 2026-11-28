@@ -4,7 +4,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { api, ApiError, fieldErrors } from "../../lib/api";
 import { useApiData } from "../../lib/useApiData";
 import { useDocumentTitle } from "../../lib/useDocumentTitle";
-import { formatDate, rupees } from "../../lib/format";
+import { formatDate, rupees, isoMonth } from "../../lib/format";
 import { AsyncState } from "../../components/AsyncState";
 import { DataTable } from "../../components/DataTable";
 import { FormField, Select, TextInput } from "../../components/FormField";
@@ -14,6 +14,7 @@ import { PageHeader } from "../../components/PageHeader";
 import { InvoiceStatusTag } from "../../components/StatusTag";
 import { FeeTotalsStrip, type FeeSummary } from "../../components/FeeSummaryStrip";
 import { RecordPaymentModal } from "../../components/RecordPaymentModal";
+import { PaymentLinkModal } from "../../components/PaymentLinkModal";
 import { useToast } from "../../components/ToastContext";
 import { useUnits } from "../../lib/useUnits";
 
@@ -41,7 +42,7 @@ function paidOf(i: Invoice) {
 }
 
 function currentMonth() {
-  return new Date().toISOString().slice(0, 7);
+  return isoMonth();
 }
 
 export function FeesPage() {
@@ -59,6 +60,7 @@ export function FeesPage() {
   const page = Number(params.get("page") ?? "0") || 0;
 
   const [paying, setPaying] = useState<Invoice | null>(null);
+  const [linking, setLinking] = useState<Invoice | null>(null);
   const [showGenerate, setShowGenerate] = useState(false);
 
   function setFilter(key: string, value: string) {
@@ -180,14 +182,24 @@ export function FeesPage() {
                   srHeader: "Actions",
                   render: (i) =>
                     i.status === "PAID" || i.status === "CANCELLED" ? null : (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        aria-label={`Record payment for ${i.student.name}`}
-                        onClick={() => setPaying(i)}
-                      >
-                        Record payment
-                      </button>
+                      <div className="row" style={{ gap: 4, flexWrap: "nowrap" }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          aria-label={`Record payment for ${i.student.name}`}
+                          onClick={() => setPaying(i)}
+                        >
+                          Record payment
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          aria-label={`Payment link for ${i.student.name}'s invoice due ${formatDate(i.dueDate)}`}
+                          onClick={() => setLinking(i)}
+                        >
+                          Payment link
+                        </button>
+                      </div>
                     ),
                 },
               ]}
@@ -217,6 +229,9 @@ export function FeesPage() {
       </AsyncState>
 
       {paying && <RecordPaymentModal invoice={paying} onClose={() => setPaying(null)} onRecorded={reload} />}
+      {linking && (
+        <PaymentLinkModal invoiceId={linking.id} studentName={linking.student.name} onClose={() => setLinking(null)} />
+      )}
       {showGenerate && <GenerateInvoicesModal onClose={() => setShowGenerate(false)} onDone={reload} />}
     </div>
   );

@@ -12,7 +12,7 @@ export const faqData = [
   },
   {
     q: "Can students or guardians pay fees through Clazzo?",
-    a: "Not yet. Clazzo tracks invoices and the payments your staff record (cash, bank transfer, UPI and so on). It does not collect money online.",
+    a: "Yes, if the institute turns on online payments. Families get a \"Pay online\" button (UPI, cards, netbanking through Razorpay) and the payment is recorded automatically with a printable receipt. Institutes can still record cash, cheque and bank transfers by hand.",
   },
   {
     q: "Is Clazzo a directory where students can find or compare centres?",
@@ -81,7 +81,9 @@ export const pricingPlans = [
       "Flexible structure: classes, sections, centres, batches or simple groups",
       "Students, subjects, timetables and class sessions",
       "Attendance marking on a phone",
-      "Fee invoices, recorded payments and overdue tracking",
+      "Fee invoices, online or recorded payments, receipts and overdue tracking",
+      "WhatsApp/SMS alerts to parents for absences, fees and cancellations",
+      "Parent portal and spreadsheet exports",
       "Student portal with guardian consent",
       "Staff accounts for owners, teachers and accountants",
     ],
