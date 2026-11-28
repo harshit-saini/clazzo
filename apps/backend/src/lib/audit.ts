@@ -19,7 +19,14 @@ interface LogAuditInput {
  */
 export async function logAudit({ actor, instituteId, action, entityType, entityId, metadata }: LogAuditInput) {
   const actorType = actor === "SYSTEM" ? "SYSTEM" : actor.kind;
-  const actorId = actor === "SYSTEM" ? null : actor.kind === "STAFF" ? actor.userId : actor.studentAccountId;
+  const actorId =
+    actor === "SYSTEM"
+      ? null
+      : actor.kind === "STAFF"
+        ? actor.userId
+        : actor.kind === "STUDENT"
+          ? actor.studentAccountId
+          : actor.guardianAccountId;
 
   try {
     await prisma.auditLog.create({

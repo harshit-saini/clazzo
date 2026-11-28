@@ -88,6 +88,7 @@ export async function sendConsentEmail(
       <p style="font-size:28px;font-weight:bold;letter-spacing:4px">${code}</p>
       <p>The code works for 48 hours. If you weren't expecting this, ignore this email and the access stays switched off.</p>
       <p><a href="${confirmUrl}">Confirm access</a></p>
+      <p>You can also <a href="${frontendUrl}/login?email=${encodeURIComponent(to)}">log in to the parent portal</a> with this email address to see your child's attendance, timetable and fees, pay fees online where the institute allows it, and manage consent.</p>
       <p style="font-size:12px;color:#555">You can withdraw consent at any time from the same page, and request a new code if this one expires. See our <a href="${frontendUrl}/privacy">privacy notice</a> for what is shared and with whom.</p>
     `,
   });

@@ -9,6 +9,7 @@ import { PageHeader } from "../../components/PageHeader";
 import { formatDate, formatTimeRange } from "../../lib/format";
 import { useDocumentTitle } from "../../lib/useDocumentTitle";
 import { ConsentPendingBanner } from "../ConsentPendingBanner";
+import { AttendanceCalendar } from "../../components/AttendanceCalendar";
 
 const PAGE_SIZE = 20;
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -97,6 +98,12 @@ export function AttendanceHistoryPage() {
         title="Attendance history"
         subtitle="Every class you were marked for, newest first."
       />
+
+      {data && !pendingOnly && (
+        <div style={{ marginBottom: 24 }}>
+          <AttendanceCalendar endpoint={`/api/student/institutes/${instituteId}/calendar`} />
+        </div>
+      )}
 
       {!pendingOnly && (
         <div className="inline-form" style={{ marginTop: 0, marginBottom: 16 }}>

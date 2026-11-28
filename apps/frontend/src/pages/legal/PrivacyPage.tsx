@@ -101,7 +101,11 @@ export function PrivacyPage() {
       <h2>6. Service providers</h2>
       <p>
         We use <strong>Resend</strong> (resend.com) to send emails: login codes, guardian consent codes and invitations. Resend receives the
-        recipient&rsquo;s email address and the content of the message, and acts as a processor on our behalf. We also use hosting and
+        recipient&rsquo;s email address and the content of the message, and acts as a processor on our behalf. If an institute turns on
+        parent notifications, <strong>Twilio</strong> (twilio.com) delivers WhatsApp and SMS messages to the guardian phone number on file,
+        and receives that number and the message (for example, that a student was absent or a fee is due). If an institute turns on online
+        payments, <strong>Razorpay</strong> (razorpay.com) processes the payment and receives the payer&rsquo;s name, contact details and
+        the amount; Clazzo never sees card or bank details. We also use hosting and
         database providers to run the service. [Hosting provider names and data location to be added before launch.]
       </p>
 

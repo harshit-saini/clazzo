@@ -99,7 +99,43 @@ export function fieldErrors(issues: unknown): Record<string, string> {
   return out;
 }
 
+/** Absolute URL for an API path (e.g. a public logo). */
+export function apiUrl(path: string): string {
+  return `${API_URL}${path}`;
+}
+
+/** Downloads an authenticated file (CSV export) and saves it with the server's filename. */
+async function download(path: string, fallbackName: string): Promise<void> {
+  const token = getToken();
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  } catch {
+    throw new ApiError(0, "Can't reach the server. Check your connection and try again.");
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => undefined);
+    if (res.status === 401) {
+      setToken(null);
+      onUnauthorized?.();
+    }
+    throw new ApiError(res.status, data?.error ?? `Download failed (${res.status})`, data?.issues, data);
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const name = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export const api = {
+  download,
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body?: unknown) => request<T>(path, { method: "POST", body }),
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: "PATCH", body }),

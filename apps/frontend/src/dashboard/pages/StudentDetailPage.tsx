@@ -14,6 +14,8 @@ import { PageHeader, SectionHeader } from "../../components/PageHeader";
 import { useToast } from "../../components/ToastContext";
 import { AttendanceTag, InvoiceStatusTag } from "../../components/StatusTag";
 import { FeeSummaryStrip } from "../../components/FeeSummaryStrip";
+import { AttendanceCalendar } from "../../components/AttendanceCalendar";
+import { PaymentLinkModal } from "../../components/PaymentLinkModal";
 import { useDocumentTitle } from "../../lib/useDocumentTitle";
 
 interface Payment {
@@ -117,6 +119,7 @@ export function StudentDetailPage() {
   const [showInvite, setShowInvite] = useState(false);
   const [showInvoice, setShowInvoice] = useState(false);
   const [payTarget, setPayTarget] = useState<Invoice | null>(null);
+  const [linkTarget, setLinkTarget] = useState<Invoice | null>(null);
   const [editTarget, setEditTarget] = useState<Invoice | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Invoice | null>(null);
   const [unenrolTarget, setUnenrolTarget] = useState<{ id: string; name: string } | null>(null);
@@ -327,6 +330,12 @@ export function StudentDetailPage() {
               </section>
             )}
 
+            {canSeeAttendance && (
+              <section className="sd-section" aria-label="Attendance calendar">
+                <AttendanceCalendar endpoint={`/api/students/${student.id}/calendar`} />
+              </section>
+            )}
+
             {canSeeFees && (
               <section className="sd-section" aria-labelledby="fees-heading">
                 <SectionHeader
@@ -347,6 +356,25 @@ export function StudentDetailPage() {
                     { header: "Due", primary: true, sortValue: (i) => i.dueDate, render: (i) => formatDate(i.dueDate) },
                     { header: "Amount", render: (i) => rupees(i.amount) },
                     { header: "Paid", render: (i) => rupees(paidOf(i)) },
+                    {
+                      header: "Receipts",
+                      render: (i) =>
+                        i.payments.length === 0 ? (
+                          <span className="text-muted">—</span>
+                        ) : (
+                          <div className="row" style={{ gap: 8 }}>
+                            {i.payments.map((p) => (
+                              <Link
+                                key={p.id}
+                                to={`/dashboard/receipts/${p.id}`}
+                                aria-label={`Receipt for the ${rupees(p.amount)} payment on ${formatDate(p.paidAt)}`}
+                              >
+                                Receipt{i.payments.length > 1 ? ` (${rupees(p.amount)})` : ""}
+                              </Link>
+                            ))}
+                          </div>
+                        ),
+                    },
                     { header: "Status", render: (i) => <InvoiceStatusTag status={i.status} /> },
                     {
                       header: "",
@@ -363,6 +391,16 @@ export function StudentDetailPage() {
                                 onClick={() => setPayTarget(i)}
                               >
                                 Record payment
+                              </button>
+                            )}
+                            {i.status !== "PAID" && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                aria-label={`Payment link for the invoice due ${due}`}
+                                onClick={() => setLinkTarget(i)}
+                              >
+                                Payment link
                               </button>
                             )}
                             <button
@@ -408,6 +446,14 @@ export function StudentDetailPage() {
               />
             )}
             {payTarget && <RecordPaymentModal invoice={payTarget} onClose={() => setPayTarget(null)} onRecorded={reload} />}
+            {linkTarget && (
+              <PaymentLinkModal
+                invoiceId={linkTarget.id}
+                studentName={student.name}
+                guardianPhone={student.guardianPhone}
+                onClose={() => setLinkTarget(null)}
+              />
+            )}
             {editTarget && <EditInvoiceModal invoice={editTarget} onClose={() => setEditTarget(null)} onSaved={reload} />}
             {cancelTarget && (
               <ConfirmModal

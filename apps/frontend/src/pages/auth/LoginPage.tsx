@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { useAuth } from "../../auth/AuthContext";
+import { HOME_FOR, useAuth, type Identity } from "../../auth/AuthContext";
 import { ApiError, fieldErrors } from "../../lib/api";
 import { describeOtpError } from "../../lib/otpErrors";
 import { useCooldown } from "../../lib/useCooldown";
@@ -18,9 +18,9 @@ interface LocationState {
 }
 
 /** Only follow a return path that belongs to the kind of account that just logged in. */
-function safeReturnPath(from: string | undefined, kind: "STAFF" | "STUDENT") {
+function safeReturnPath(from: string | undefined, kind: Identity["kind"]) {
   if (!from) return null;
-  const prefix = kind === "STAFF" ? "/dashboard" : "/portal";
+  const prefix = HOME_FOR[kind];
   return from === prefix || from.startsWith(`${prefix}/`) || from.startsWith(`${prefix}?`) ? from : null;
 }
 
@@ -82,7 +82,7 @@ export function LoginPage() {
     setBusy(true);
     try {
       const identity = await verifyOtp(email.trim().toLowerCase(), code);
-      navigate(safeReturnPath(state.from, identity.kind) ?? (identity.kind === "STAFF" ? "/dashboard" : "/portal"), {
+      navigate(safeReturnPath(state.from, identity.kind) ?? HOME_FOR[identity.kind], {
         replace: true,
       });
     } catch (err) {
@@ -161,6 +161,9 @@ export function LoginPage() {
         <div style={{ fontSize: 13, textAlign: "center", marginTop: 4 }}>
           <Link to="/register">Register your institute</Link> · <Link to="/student/signup">Student sign up</Link>
         </div>
+        <p className="text-muted" style={{ fontSize: 12.5, textAlign: "center", margin: 0 }}>
+          Parents and guardians: no sign-up needed — log in with the email address your child's school has for you.
+        </p>
       </div>
     </div>
   );

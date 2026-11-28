@@ -13,6 +13,7 @@ export function RootRoute() {
   if (loading) return null;
   if (identity?.kind === "STAFF") return <Navigate to="/dashboard" replace />;
   if (identity?.kind === "STUDENT") return <Navigate to="/portal" replace />;
+  if (identity?.kind === "GUARDIAN") return <Navigate to="/guardian" replace />;
 
   return <Home />;
 }

@@ -12,6 +12,9 @@ import {
 import { asStaff } from "../auth/identity.js";
 import { logAudit } from "../lib/audit.js";
 import { findOrgUnit, lineageIds, rosterForUnit } from "../lib/orgStructure.js";
+import { instituteToday } from "../lib/institute.js";
+import { ensurePaymentLink, PaymentUnavailableError } from "../lib/payments.js";
+import { receiptFor } from "../lib/studentView.js";
 
 const feeStructureSchema = z.object({
   amount: z.coerce.number().positive(),
@@ -182,6 +185,7 @@ export default async function feeRoutes(fastify: FastifyInstance) {
       unitPath = unit.path;
     }
 
+    const today = await instituteToday(instituteId);
     const where: Prisma.FeeInvoiceWhereInput = {
       AND: [
         {
@@ -195,14 +199,14 @@ export default async function feeRoutes(fastify: FastifyInstance) {
           ? [{ dueDate: { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lte: new Date(q.to) } : {}) } }]
           : []),
         // Cancelled invoices only appear when explicitly asked for.
-        q.status ? effectiveStatusWhere(q.status) : { status: { not: "CANCELLED" as const } },
+        q.status ? effectiveStatusWhere(q.status, today) : { status: { not: "CANCELLED" as const } },
       ],
     };
 
     const [rows, total, everyMatch] = await Promise.all([
       prisma.feeInvoice.findMany({
         where,
-        include: { student: { select: { id: true, name: true } }, payments: true, orgUnit: { select: { id: true, name: true } } },
+        include: { student: { select: { id: true, name: true, guardianPhone: true } }, payments: true, orgUnit: { select: { id: true, name: true } } },
         orderBy: [{ dueDate: "asc" }, { id: "asc" }],
         take,
         skip,
@@ -221,14 +225,14 @@ export default async function feeRoutes(fastify: FastifyInstance) {
       if (inv.status === "PAID" || inv.status === "CANCELLED") continue;
       const left = remainingOf(inv);
       outstanding = outstanding.plus(left);
-      if (isPastDue(inv)) {
+      if (isPastDue(inv, today)) {
         overdue = overdue.plus(left);
         overdueCount += 1;
       }
     }
 
     return {
-      items: rows.map((r) => withEffectiveStatus(r)),
+      items: rows.map((r) => withEffectiveStatus(r, today)),
       total,
       summary: {
         outstanding: outstanding.toFixed(2),
@@ -248,7 +252,8 @@ export default async function feeRoutes(fastify: FastifyInstance) {
       include: { payments: true },
       orderBy: { dueDate: "desc" },
     });
-    return invoices.map((i) => withEffectiveStatus(i));
+    const today = await instituteToday(student.instituteId);
+    return invoices.map((i) => withEffectiveStatus(i, today));
   });
 
   fastify.post("/students/:studentId/invoices", async (request, reply) => {
@@ -386,5 +391,29 @@ export default async function feeRoutes(fastify: FastifyInstance) {
     });
 
     return reply.code(201).send({ payment, invoiceStatus: status });
+  });
+
+  // ── Online payment link & receipts ─────────────────────────────────
+  // Staff can create (or fetch) the link to share with a family by hand.
+  fastify.post("/invoices/:invoiceId/payment-link", async (request, reply) => {
+    const staff = asStaff(request.user);
+    const { invoiceId } = request.params as { invoiceId: string };
+    const invoice = await prisma.feeInvoice.findUnique({ where: { id: invoiceId }, include: { student: true } });
+    if (!invoice || invoice.student.instituteId !== staff.instituteId) return reply.code(404).send({ error: "Not found" });
+    try {
+      return await ensurePaymentLink(invoiceId);
+    } catch (err) {
+      if (err instanceof PaymentUnavailableError) return reply.code(409).send({ error: err.message });
+      request.log.error(err);
+      return reply.code(502).send({ error: "Couldn't create the payment link. Please try again in a moment." });
+    }
+  });
+
+  fastify.get("/payments/:paymentId/receipt", async (request, reply) => {
+    const staff = asStaff(request.user);
+    const { paymentId } = request.params as { paymentId: string };
+    const receipt = await receiptFor(paymentId);
+    if (!receipt || receipt.studentInstituteId !== staff.instituteId) return reply.code(404).send({ error: "Not found" });
+    return receipt;
   });
 }

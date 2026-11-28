@@ -5,6 +5,8 @@ import { asStaff } from "../auth/identity.js";
 import { logAudit } from "../lib/audit.js";
 import { findOrgUnit, rosterForSession, studentIdsVisibleToTeacher } from "../lib/orgStructure.js";
 import { toDateOnly } from "../lib/dates.js";
+import { instituteToday } from "../lib/institute.js";
+import { inBackground, notifyAbsences } from "../lib/notify.js";
 
 const markAttendanceSchema = z.object({
   records: z
@@ -100,6 +102,15 @@ export default async function attendanceRoutes(fastify: FastifyInstance) {
       return reply.code(400).send({ error: "One or more students are not on this session's roster" });
     }
 
+    // Only a change *to* absent triggers a guardian message — re-saving a
+    // roster (or correcting someone to present) must not re-notify.
+    const before = new Map(
+      (await prisma.attendance.findMany({ where: { classSessionId: sessionId }, select: { studentId: true, status: true } })).map(
+        (a) => [a.studentId, a.status] as const
+      )
+    );
+    const newlyAbsent = records.filter((r) => r.status === "ABSENT" && before.get(r.studentId) !== "ABSENT").map((r) => r.studentId);
+
     await prisma.$transaction(
       records.map((record) =>
         prisma.attendance.upsert({
@@ -123,6 +134,8 @@ export default async function attendanceRoutes(fastify: FastifyInstance) {
       entityId: sessionId,
       metadata: { count: records.length, statuses: records.map((r) => r.status) },
     });
+
+    inBackground(() => notifyAbsences(sessionId, newlyAbsent));
 
     return reply.send({ marked: records.length });
   });
@@ -230,7 +243,7 @@ export default async function attendanceRoutes(fastify: FastifyInstance) {
     if (!unit) return reply.code(404).send({ error: "Not found" });
 
     const { from, to } = request.query as { from?: string; to?: string };
-    const end = to ? toDateOnly(new Date(to)) : toDateOnly(new Date());
+    const end = to ? toDateOnly(new Date(to)) : await instituteToday(staff.instituteId);
     const start = from ? toDateOnly(new Date(from)) : new Date(end.getTime() - 55 * 24 * 60 * 60 * 1000);
 
     const rows = await prisma.attendance.findMany({

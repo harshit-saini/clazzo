@@ -2,7 +2,7 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 
 /** Renders its route's children only for the given identity kind; otherwise redirects to login. */
-export function RequireAuth({ kind }: { kind: "STAFF" | "STUDENT" }) {
+export function RequireAuth({ kind }: { kind: "STAFF" | "STUDENT" | "GUARDIAN" }) {
   const { identity, loading, connectionError, sessionExpired, retry } = useAuth();
   const location = useLocation();
 

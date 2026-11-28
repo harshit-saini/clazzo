@@ -7,7 +7,7 @@ import { AttendanceTag } from "../../components/StatusTag";
 import { EmptyState } from "../../components/EmptyState";
 import { SubjectIcon } from "../../components/SubjectIcon";
 import { PageHeader, SectionHeader } from "../../components/PageHeader";
-import { formatTimeRange, formatWeekday, isoDay, rupees } from "../../lib/format";
+import { formatTimeRange, formatWeekday, isoDay, rupees, nowHHMM } from "../../lib/format";
 import { useDocumentTitle } from "../../lib/useDocumentTitle";
 
 type ConsentStatus = "NOT_REQUIRED" | "PENDING" | "CONFIRMED" | "REVOKED";
@@ -54,11 +54,6 @@ function groupByDay(sessions: UpcomingSession[]) {
     else days.push({ key, date: s.date, items: [s] });
   }
   return days;
-}
-
-function nowHHMM() {
-  const now = new Date();
-  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 }
 
 /** Today's class happening now, or the next one coming up. */

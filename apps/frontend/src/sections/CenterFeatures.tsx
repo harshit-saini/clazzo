@@ -12,7 +12,7 @@ const features: { icon: ComponentType<{ size?: number }>; title: string; body: s
   { icon: BookIcon, title: "Subjects and teachers", body: "Attach subjects to a class or batch, assign a teacher, and make a subject optional so only the students who chose it are included." },
   { icon: CalendarIcon, title: "Timetable and sessions", body: "Set a weekly timetable, generate class sessions, and cancel a session when a class is called off. Students see the change." },
   { icon: AttendanceIcon, title: "Attendance on a phone", body: "Mark present, absent, late or excused for a whole roster in a few taps, and review a student's attendance over time." },
-  { icon: FeeIcon, title: "Fees and dues", body: "Create invoices, record full or partial payments, and see which are overdue. Clazzo does not collect payments online; you record what you receive." },
+  { icon: FeeIcon, title: "Fees and dues", body: "Create invoices, take payments online or record cash and cheques, print receipts, and send parents automatic WhatsApp or SMS reminders before and after the due date." },
 ];
 
 export function CenterFeatures() {

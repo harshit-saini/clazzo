@@ -8,6 +8,7 @@ import { formatDate, formatTimeRange } from "../../lib/format";
 import { AsyncState } from "../../components/AsyncState";
 import { PageHeader } from "../../components/PageHeader";
 import { useToast } from "../../components/ToastContext";
+import { announceQueueChange, claimSession, draftKey } from "../../lib/attendanceQueue";
 
 type Status = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED";
 
@@ -46,7 +47,7 @@ interface StoredDraft {
   queued: boolean;
 }
 
-const draftKey = (sessionId: string) => `clazzo_att_draft_${sessionId}`;
+
 
 function loadDraft(sessionId: string): StoredDraft | null {
   try {
@@ -102,10 +103,15 @@ function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceDat
   const dirty = !sameDraft(draft, baseline);
   const savingRef = useRef(false);
 
+  // While this page is open it owns its roster; the app-wide sync takes over
+  // (and sends any queued marks) once the teacher moves on.
+  useEffect(() => claimSession(sessionId), [sessionId]);
+
   // Persist the draft as it changes; clear it once it matches the server.
   useEffect(() => {
     if (dirty) localStorage.setItem(draftKey(sessionId), JSON.stringify({ statuses: draft, queued } satisfies StoredDraft));
     else localStorage.removeItem(draftKey(sessionId));
+    announceQueueChange();
   }, [draft, queued, dirty, sessionId]);
 
   // Warn before closing the tab with marks that haven't been saved.
@@ -136,7 +142,9 @@ function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceDat
         // No connection: keep the marks on this device and send them when
         // the network is back, rather than losing a class's attendance.
         setQueued(true);
-        setSaveError("You're offline. Your marks are kept on this device and will be sent when you're back online.");
+        setSaveError(
+          "You're offline. Your marks are kept on this device and will be sent automatically when you're back online — even if you leave this page."
+        );
       } else {
         setSaveError(err instanceof ApiError ? err.message : "Could not save attendance. Please try again.");
       }

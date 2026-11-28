@@ -20,6 +20,7 @@ declare module "fastify" {
     requireOwner: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
     requireOwnerOrAccountant: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
     requireStudent: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+    requireGuardian: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
   }
 }
 
@@ -54,11 +55,18 @@ export default fp(async (fastify) => {
         return reply.code(401).send({ error: "Unauthorized" });
       }
       request.user = { kind: "STAFF", userId: user.id, instituteId: user.instituteId, role: user.role };
-    } else {
+    } else if (identity.kind === "STUDENT") {
       const account = await prisma.studentAccount.findUnique({ where: { id: identity.studentAccountId } });
       if (!account) {
         return reply.code(401).send({ error: "Unauthorized" });
       }
+    } else if (identity.kind === "GUARDIAN") {
+      const guardian = await prisma.guardianAccount.findUnique({ where: { id: identity.guardianAccountId } });
+      if (!guardian) {
+        return reply.code(401).send({ error: "Unauthorized" });
+      }
+    } else {
+      return reply.code(401).send({ error: "Unauthorized" });
     }
   });
 
@@ -83,6 +91,12 @@ export default fp(async (fastify) => {
   fastify.decorate("requireStudent", async (request: FastifyRequest, reply: FastifyReply) => {
     if (request.user.kind !== "STUDENT") {
       reply.code(403).send({ error: "Student access required" });
+    }
+  });
+
+  fastify.decorate("requireGuardian", async (request: FastifyRequest, reply: FastifyReply) => {
+    if (request.user.kind !== "GUARDIAN") {
+      reply.code(403).send({ error: "Guardian access required" });
     }
   });
 });

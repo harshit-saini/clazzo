@@ -3,6 +3,7 @@ import { api } from "../../lib/api";
 import { useApiData } from "../../lib/useApiData";
 import { AsyncState } from "../../components/AsyncState";
 import { AttendanceTag, InvoiceStatusTag } from "../../components/StatusTag";
+import { PayButton } from "../../components/PayButton";
 import { FeeSummaryStrip } from "../../components/FeeSummaryStrip";
 import { EmptyState } from "../../components/EmptyState";
 import { PageHeader, SectionHeader } from "../../components/PageHeader";
@@ -21,8 +22,10 @@ interface Course {
 }
 
 interface Payment {
+  id: string;
   amount: string;
   method: string;
+  paidAt: string;
 }
 
 interface Invoice {
@@ -35,7 +38,7 @@ interface Invoice {
 }
 
 interface InstituteDetail {
-  institute: { id: string; name: string; type: string };
+  institute: { id: string; name: string; type: string; logoUrl?: string | null; onlinePayments?: boolean };
   groups: { id: string; name: string; breadcrumb: string[] }[];
   consentStatus: "NOT_REQUIRED" | "PENDING" | "CONFIRMED" | "REVOKED";
   maskedGuardianEmail?: string | null;
@@ -167,15 +170,30 @@ export function InstituteDetailPage() {
                 <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0 }}>
                   {detail.invoices.map((inv) => {
                     const paid = inv.payments.reduce((s, p) => s + Number(p.amount), 0);
+                    const remaining = Number(inv.amount) - paid;
                     return (
                       <li key={inv.id} className="list-row">
                         <div>
-                          <div style={{ fontSize: 14.5 }}>{rupees(inv.amount)}</div>
+                          <div style={{ fontSize: 14.5, fontWeight: 600 }}>{rupees(inv.amount)}</div>
                           <div className="text-muted" style={{ fontSize: 12.5 }}>
                             Due {formatDate(inv.dueDate)} · Paid {rupees(paid)}
                           </div>
+                          {inv.payments.length > 0 && (
+                            <div className="row" style={{ gap: 6, marginTop: 6 }}>
+                              {inv.payments.map((p) => (
+                                <Link key={p.id} to={`/portal/receipts/${p.id}`} className="meta-pill">
+                                  Receipt · {rupees(p.amount)}
+                                </Link>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                        <InvoiceStatusTag status={inv.status} />
+                        <div className="row" style={{ gap: 8 }}>
+                          <InvoiceStatusTag status={inv.status} />
+                          {detail.institute.onlinePayments && remaining > 0 && inv.status !== "PAID" && (
+                            <PayButton endpoint={`/api/student/invoices/${inv.id}/pay`} amount={remaining} />
+                          )}
+                        </div>
                       </li>
                     );
                   })}

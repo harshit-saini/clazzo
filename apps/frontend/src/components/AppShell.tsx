@@ -5,8 +5,10 @@ import { MenuIcon, SearchIcon, SettingsIcon, XIcon } from "../icons";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { InstallPrompt } from "./InstallPrompt";
 import { GlobalSearch } from "./GlobalSearch";
+import { AttendanceSync } from "./AttendanceSync";
 import { Avatar } from "./SubjectIcon";
 import { useMediaQuery, useOnline } from "../lib/useOnline";
+import { apiUrl } from "../lib/api";
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -24,11 +26,17 @@ type Theme = "light" | "dark";
 
 export function AppShell({
   brand,
+  brandLogo,
+  brandSubtitle,
   navItems,
   settingsTo,
   extra,
 }: {
   brand: string;
+  /** The institute's uploaded logo (API path), shown instead of the Clazzo mark. */
+  brandLogo?: string | null;
+  /** A second line under the brand, e.g. the institute's name. */
+  brandSubtitle?: string;
   navItems: NavItem[];
   settingsTo: string;
   extra?: ReactNode;
@@ -172,8 +180,16 @@ export function AppShell({
         <button type="button" className="app-shell-close" aria-label="Close menu" onClick={() => setOpen(false)}>
           <XIcon size={18} />
         </button>
-        <Link to={homeTo} className="nav-brand" style={{ marginBottom: 24, paddingInline: 8, marginRight: 0 }}>
-          {brand}
+        <Link
+          to={homeTo}
+          className={`nav-brand${brandLogo ? " nav-brand-custom" : ""}`}
+          style={{ marginBottom: 24, paddingInline: 8, marginRight: 0 }}
+        >
+          {brandLogo && <img src={apiUrl(brandLogo)} alt="" className="nav-brand-logo" />}
+          <span className="nav-brand-text">
+            {brand}
+            {brandSubtitle && <span className="nav-brand-sub">{brandSubtitle}</span>}
+          </span>
         </Link>
         {isStaff && (
           <button type="button" className="btn btn-secondary btn-sm search-trigger" onClick={() => setSearching(true)}>
@@ -224,6 +240,7 @@ export function AppShell({
             You're offline — showing what was saved on this device. Changes will work again once you reconnect.
           </div>
         )}
+        <AttendanceSync />
         {/* Keyed by route so a crash on one page doesn't leave every later
             page stuck on the same error screen — a fresh key remounts and
             clears the boundary's caught-error state. */}
