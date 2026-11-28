@@ -7,7 +7,9 @@ import { useDocumentTitle } from "../../lib/useDocumentTitle";
 import { formatTimeRange, formatWeekday, isoDay, rupees } from "../../lib/format";
 import { AsyncState } from "../../components/AsyncState";
 import { StatCard } from "../../components/StatCard";
-import { DataTable } from "../../components/DataTable";
+import { EmptyState } from "../../components/EmptyState";
+import { SubjectIcon } from "../../components/SubjectIcon";
+import { WeekStrip } from "../../components/WeekStrip";
 import { PageHeader, SectionHeader } from "../../components/PageHeader";
 
 interface Summary {
@@ -35,31 +37,82 @@ interface SessionRow {
   markedCount: number;
 }
 
-type View = "today" | "yesterday" | "unmarked";
-
-const VIEWS: { key: View; label: string }[] = [
-  { key: "today", label: "Today" },
-  { key: "yesterday", label: "Yesterday" },
-  { key: "unmarked", label: "Unmarked, last 7 days" },
-];
-
-function sessionsUrl(view: View) {
-  if (view === "today") return "/api/dashboard/today";
-  if (view === "yesterday") return `/api/dashboard/today?date=${isoDay(-1)}`;
-  return `/api/dashboard/today?from=${isoDay(-7)}&to=${isoDay(0)}&unmarked=1`;
+// For a class today, comparing HH:mm against the clock is enough to tell
+// whether an unmarked slot has already passed; earlier days are always late.
+function nowHHMM() {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 }
 
-// For today's classes, comparing HH:mm against the clock is enough to tell
-// whether an unmarked slot has already passed; earlier days are always late.
 function isLate(session: SessionRow) {
   if (session.markedCount >= session.enrolledCount) return false;
   const today = isoDay(0);
   const day = session.date.slice(0, 10);
   if (day < today) return true;
   if (day > today) return false;
+  return session.endTime < nowHHMM();
+}
+
+function minutesUntil(hhmm: string) {
+  const [h, m] = hhmm.split(":").map(Number);
   const now = new Date();
-  const nowTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  return session.endTime < nowTime;
+  return h * 60 + m - (now.getHours() * 60 + now.getMinutes());
+}
+
+function untilLabel(mins: number) {
+  if (mins < 60) return `in ${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `in ${h} hr${h === 1 ? "" : "s"}${m ? ` ${m} min` : ""}`;
+}
+
+/** The class worth putting front and centre today: one happening now, else
+ * the next one to start, else the earliest one still waiting to be marked. */
+function pickFeatured(sessions: SessionRow[]) {
+  const now = nowHHMM();
+  const live = sessions.find((s) => s.startTime <= now && s.endTime >= now);
+  if (live) return { session: live, state: "live" as const };
+  const next = sessions.find((s) => s.startTime > now);
+  if (next) return { session: next, state: "next" as const };
+  const unmarked = sessions.find((s) => s.markedCount < s.enrolledCount);
+  if (unmarked) return { session: unmarked, state: "late" as const };
+  return null;
+}
+
+function TodayHero({ sessions }: { sessions: SessionRow[] }) {
+  const featured = pickFeatured(sessions);
+  if (!featured) return null;
+  const { session: s, state } = featured;
+  const pct = s.enrolledCount > 0 ? Math.round((s.markedCount / s.enrolledCount) * 100) : 0;
+  const marked = s.markedCount >= s.enrolledCount && s.enrolledCount > 0;
+  const subject = s.course?.name ?? "Whole group";
+  return (
+    <section className="hero-card" aria-labelledby="hero-title">
+      <span className={`hero-live${state === "late" ? " hero-live-late" : ""}`}>
+        {state === "live" ? "Happening now" : state === "next" ? `Starts ${untilLabel(minutesUntil(s.startTime))}` : "Waiting to be marked"}
+      </span>
+      <h2 className="hero-title" id="hero-title">{subject}</h2>
+      <p className="hero-meta">
+        <span>{s.orgUnit.name}</span>
+        <span>{formatTimeRange(s.startTime, s.endTime)}</span>
+        {s.course?.teacher && <span>{s.course.teacher.name}</span>}
+      </p>
+      <div className="hero-progress" role="img" aria-label={`${s.markedCount} of ${s.enrolledCount} marked`}>
+        <span style={{ width: `${pct}%` }} />
+      </div>
+      <p className="hero-meta" style={{ fontSize: 13 }}>
+        {s.markedCount} of {s.enrolledCount} marked
+      </p>
+      <div className="hero-actions">
+        <Link to={`/dashboard/attendance/${s.id}`} className="btn btn-primary">
+          {marked ? "View attendance" : "Mark attendance"}
+        </Link>
+      </div>
+      <div className="hero-art">
+        <SubjectIcon name={subject} size={112} />
+      </div>
+    </section>
+  );
 }
 
 export function DashboardHome() {
@@ -115,77 +168,75 @@ export function DashboardHome() {
 }
 
 function ClassesSection({ isTeacher }: { isTeacher: boolean }) {
-  const [view, setView] = useState<View>("today");
-  const { data, loading, error, reload } = useApiData<SessionRow[]>(() => api.get<SessionRow[]>(sessionsUrl(view)), [view]);
+  const today = isoDay(0);
+  const [day, setDay] = useState(today);
+  const [unmarkedOnly, setUnmarkedOnly] = useState(false);
+  const url = unmarkedOnly
+    ? `/api/dashboard/today?from=${isoDay(-7)}&to=${today}&unmarked=1`
+    : day === today
+      ? "/api/dashboard/today"
+      : `/api/dashboard/today?date=${day}`;
+  const { data, loading, error, reload } = useApiData<SessionRow[]>(() => api.get<SessionRow[]>(url), [url]);
+  const dayName = day === today ? "today" : day === isoDay(-1) ? "yesterday" : day === isoDay(1) ? "tomorrow" : `on ${formatWeekday(day)}`;
 
   return (
     <section aria-labelledby="classes-heading">
-      <SectionHeader title={<span id="classes-heading">{isTeacher ? "My classes" : "Classes"}</span>} />
-      <div className="chips" role="group" aria-label="Which classes to show" style={{ marginBottom: 14 }}>
-        {VIEWS.map((v) => (
-          <button
-            key={v.key}
-            type="button"
-            className={"chip"}
-            aria-pressed={view === v.key}
-            onClick={() => setView(v.key)}
-          >
-            {v.label}
+      <SectionHeader
+        title={<span id="classes-heading">{isTeacher ? "My classes" : "Class schedule"}</span>}
+        actions={
+          <button type="button" className="chip" aria-pressed={unmarkedOnly} onClick={() => setUnmarkedOnly((v) => !v)}>
+            Unmarked, last 7 days
           </button>
-        ))}
-      </div>
+        }
+      />
+      {!unmarkedOnly && <WeekStrip value={day} onChange={setDay} today={today} label="Show classes for" />}
 
       <AsyncState loading={loading} error={error} data={data} onRetry={reload}>
         {(sessions) => (
-          <DataTable
-            caption="Classes"
-            rows={sessions}
-            rowKey={(s) => s.id}
-            emptyMessage={
-              view === "unmarked"
-                ? "Nothing outstanding — every class from the last 7 days has attendance marked."
-                : view === "yesterday"
-                  ? "No classes were scheduled yesterday."
-                  : "No classes scheduled today."
-            }
-            columns={[
-              ...(view === "unmarked" ? [{ header: "Date", render: (s: SessionRow) => formatWeekday(s.date) }] : []),
-              { header: "Time", render: (s) => formatTimeRange(s.startTime, s.endTime) },
-              { header: "Group", primary: true, render: (s) => <Link to={`/dashboard/structure/${s.orgUnit.id}`}>{s.orgUnit.name}</Link> },
-              { header: "Subject", render: (s) => s.course?.name ?? "Whole group" },
-              ...(isTeacher ? [] : [{ header: "Teacher", render: (s: SessionRow) => s.course?.teacher?.name ?? "—" }]),
-              {
-                header: "Attendance",
-                render: (s) => {
-                  const pct = s.enrolledCount > 0 ? Math.round((s.markedCount / s.enrolledCount) * 100) : 0;
+          <>
+            {!unmarkedOnly && day === today && <TodayHero sessions={sessions} />}
+            {sessions.length === 0 ? (
+              <EmptyState
+                title={
+                  unmarkedOnly
+                    ? "Nothing outstanding — every class from the last 7 days has attendance marked."
+                    : `No classes scheduled ${dayName}.`
+                }
+              />
+            ) : (
+              <ul className="lesson-list" aria-label="Classes">
+                {sessions.map((s) => {
+                  const subject = s.course?.name ?? "Whole group";
+                  const done = s.markedCount >= s.enrolledCount && s.enrolledCount > 0;
                   return (
-                    <div className="row" style={{ minWidth: 130 }}>
-                      <div className="mini-progress" aria-hidden="true">
-                        <div className="mini-progress-fill" style={{ width: `${pct}%` }} />
+                    <li key={s.id} className="lesson">
+                      <SubjectIcon name={subject} />
+                      <div className="lesson-main">
+                        <span className="lesson-title">{subject}</span>
+                        <span className="lesson-sub">
+                          {[s.orgUnit.name, isTeacher ? null : s.course?.teacher?.name].filter(Boolean).join(" · ")}
+                        </span>
                       </div>
-                      <span style={{ fontSize: 12.5, whiteSpace: "nowrap" }}>
-                        {s.markedCount} of {s.enrolledCount} marked
-                      </span>
-                      {isLate(s) && <span className="tag tag-danger">Overdue</span>}
-                    </div>
+                      <div className="lesson-meta">
+                        {unmarkedOnly && <span className="meta-pill">{formatWeekday(s.date)}</span>}
+                        <span className="meta-pill">{formatTimeRange(s.startTime, s.endTime)}</span>
+                        <span className={`tag ${done ? "tag-accent-2" : isLate(s) ? "tag-danger" : "tag-neutral"}`}>
+                          {done ? "Marked" : isLate(s) ? `Overdue · ${s.markedCount}/${s.enrolledCount}` : `${s.markedCount}/${s.enrolledCount} marked`}
+                        </span>
+                        <Link
+                          to={`/dashboard/attendance/${s.id}`}
+                          className={`btn btn-sm ${done ? "btn-secondary" : "btn-primary"}`}
+                          aria-label={`${done ? "View" : "Mark"} attendance, ${s.orgUnit.name} ${s.course?.name ?? ""}`.trim()}
+                        >
+                          {done ? "View" : "Mark"}
+                        </Link>
+                      </div>
+                    </li>
                   );
-                },
-              },
-              {
-                header: "",
-                srHeader: "Open",
-                render: (s) => (
-                  <Link
-                    to={`/dashboard/attendance/${s.id}`}
-                    className="btn btn-secondary btn-sm"
-                    aria-label={`${s.markedCount < s.enrolledCount ? "Mark" : "View"} attendance, ${s.orgUnit.name} ${s.course?.name ?? ""}`.trim()}
-                  >
-                    {s.markedCount < s.enrolledCount ? "Mark attendance" : "View"}
-                  </Link>
-                ),
-              },
-            ]}
-          />
+                })}
+              </ul>
+            )}
+          </>
         )}
       </AsyncState>
     </section>

@@ -10,7 +10,7 @@ const base = (size: number) => ({
   viewBox: "0 0 24 24",
 });
 
-export function HomeIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function HomeIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
@@ -19,7 +19,7 @@ export function HomeIcon({ size = 24, color = "currentColor", strokeWidth = 2.75
   );
 }
 
-export function BookIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function BookIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
@@ -28,7 +28,7 @@ export function BookIcon({ size = 24, color = "currentColor", strokeWidth = 2.75
   );
 }
 
-export function SettingsIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function SettingsIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <circle cx="12" cy="12" r="3" />
@@ -37,7 +37,7 @@ export function SettingsIcon({ size = 24, color = "currentColor", strokeWidth = 
   );
 }
 
-export function EditIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function EditIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="M12 20h9" />
@@ -46,7 +46,7 @@ export function EditIcon({ size = 24, color = "currentColor", strokeWidth = 2.75
   );
 }
 
-export function UploadIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function UploadIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -56,7 +56,7 @@ export function UploadIcon({ size = 24, color = "currentColor", strokeWidth = 2.
   );
 }
 
-export function SchoolIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function SchoolIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="M3 21h18" />
@@ -66,7 +66,7 @@ export function SchoolIcon({ size = 24, color = "currentColor", strokeWidth = 2.
   );
 }
 
-export function UsersIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function UsersIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
@@ -77,7 +77,7 @@ export function UsersIcon({ size = 24, color = "currentColor", strokeWidth = 2.7
   );
 }
 
-export function FeeIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function FeeIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <rect width="20" height="14" x="2" y="5" rx="2" />
@@ -86,7 +86,7 @@ export function FeeIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 
   );
 }
 
-export function SearchIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function SearchIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <circle cx="11" cy="11" r="8" />
@@ -95,7 +95,7 @@ export function SearchIcon({ size = 24, color = "currentColor", strokeWidth = 2.
   );
 }
 
-export function FilterIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function FilterIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <line x1="5" x2="5" y1="19" y2="5" />
@@ -108,7 +108,7 @@ export function FilterIcon({ size = 24, color = "currentColor", strokeWidth = 2.
   );
 }
 
-export function GraduationCapIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function GraduationCapIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="M22 10 12 5 2 10l10 5 10-5Z" />
@@ -133,7 +133,7 @@ export function StarFilledIcon({ size = 24, color = "currentColor" }: IconProps)
   );
 }
 
-export function VideoIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function VideoIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="m22 8-6 4 6 4V8Z" />
@@ -142,7 +142,7 @@ export function VideoIcon({ size = 24, color = "currentColor", strokeWidth = 2.7
   );
 }
 
-export function CalendarIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function CalendarIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <rect width="18" height="18" x="3" y="4" rx="2" />
@@ -153,7 +153,7 @@ export function CalendarIcon({ size = 24, color = "currentColor", strokeWidth = 
   );
 }
 
-export function AttendanceIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function AttendanceIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <rect width="8" height="4" x="8" y="2" rx="1" />
@@ -163,7 +163,7 @@ export function AttendanceIcon({ size = 24, color = "currentColor", strokeWidth 
   );
 }
 
-export function BarChartIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function BarChartIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="M3 3v18h18" />
@@ -174,7 +174,7 @@ export function BarChartIcon({ size = 24, color = "currentColor", strokeWidth = 
   );
 }
 
-export function CheckCircleIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function CheckCircleIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <circle cx="12" cy="12" r="10" />
@@ -183,7 +183,7 @@ export function CheckCircleIcon({ size = 24, color = "currentColor", strokeWidth
   );
 }
 
-export function ShieldCheckIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function ShieldCheckIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
@@ -200,7 +200,7 @@ export function CheckIcon({ size = 24, color = "currentColor", strokeWidth = 3 }
   );
 }
 
-export function MenuIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function MenuIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <line x1="4" x2="20" y1="6" y2="6" />
@@ -210,7 +210,7 @@ export function MenuIcon({ size = 24, color = "currentColor", strokeWidth = 2.75
   );
 }
 
-export function ChevronRightIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function ChevronRightIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="M9 18l6-6-6-6" />
@@ -218,7 +218,7 @@ export function ChevronRightIcon({ size = 24, color = "currentColor", strokeWidt
   );
 }
 
-export function PlusIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function PlusIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="M12 5v14M5 12h14" />
@@ -226,7 +226,7 @@ export function PlusIcon({ size = 24, color = "currentColor", strokeWidth = 2.75
   );
 }
 
-export function XIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function XIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="M18 6 6 18" />
@@ -235,7 +235,7 @@ export function XIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }:
   );
 }
 
-export function InstagramIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function InstagramIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <rect width="20" height="20" x="2" y="2" rx="5" />
@@ -245,7 +245,7 @@ export function InstagramIcon({ size = 24, color = "currentColor", strokeWidth =
   );
 }
 
-export function LinkedinIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function LinkedinIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4V8h4v1.5A5 5 0 0 1 16 8z" />
@@ -255,7 +255,7 @@ export function LinkedinIcon({ size = 24, color = "currentColor", strokeWidth = 
   );
 }
 
-export function FacebookIcon({ size = 24, color = "currentColor", strokeWidth = 2.75 }: IconProps) {
+export function FacebookIcon({ size = 24, color = "currentColor", strokeWidth = 2 }: IconProps) {
   return (
     <svg {...base(size)} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />

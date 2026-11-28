@@ -5,6 +5,7 @@ import { MenuIcon, SearchIcon, SettingsIcon, XIcon } from "../icons";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { InstallPrompt } from "./InstallPrompt";
 import { GlobalSearch } from "./GlobalSearch";
+import { Avatar } from "./SubjectIcon";
 import { useMediaQuery, useOnline } from "../lib/useOnline";
 
 const FOCUSABLE_SELECTOR =
@@ -158,11 +159,11 @@ export function AppShell({
         aria-label="Main"
         className={`app-shell-sidebar${open ? " open" : ""}`}
         style={{
-          width: 220,
+          width: 248,
           flexShrink: 0,
           background: "var(--color-surface)",
           borderRight: "1px solid var(--color-divider)",
-          padding: "24px 16px",
+          padding: "24px 18px",
           display: "flex",
           flexDirection: "column",
           gap: 4,
@@ -193,8 +194,13 @@ export function AppShell({
         <div style={{ flex: 1 }} />
         {extra}
         <div style={{ borderTop: "1px solid var(--color-divider)", paddingTop: 12, marginTop: 12 }}>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>{identity?.name}</div>
-          <div style={{ fontSize: 12, color: "var(--color-text-muted)", overflowWrap: "anywhere" }}>{identity?.email}</div>
+          <div className="row" style={{ gap: 10, flexWrap: "nowrap", paddingInline: 4 }}>
+            {identity && <Avatar name={identity.name ?? identity.email} size={38} />}
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 700 }}>{identity?.name}</div>
+              <div style={{ fontSize: 12, color: "var(--color-text-muted)", overflowWrap: "anywhere" }}>{identity?.email}</div>
+            </div>
+          </div>
           <NavLink to={settingsTo} className="side-nav-link" style={{ marginTop: 8, fontSize: 13.5 }}>
             <SettingsIcon size={16} />
             Settings
@@ -225,6 +231,26 @@ export function AppShell({
           <Outlet />
         </ErrorBoundary>
       </main>
+      {/* Mobile: avatar shortcut to Settings (top right) and a floating tab
+          bar for the main sections; anything beyond four lives in the drawer. */}
+      {identity && (
+        <Link to={settingsTo} className="app-topbar-avatar" aria-label="Your settings">
+          <Avatar name={identity.name ?? identity.email} size={44} />
+        </Link>
+      )}
+      <nav className="bottom-nav" aria-label="Quick">
+        {navItems.slice(0, 4).map((item) => (
+          <NavLink key={item.to} to={item.to} end={item.end} className="bottom-nav-item" aria-label={item.label}>
+            {item.icon}
+            <span className="bottom-nav-label">{item.label}</span>
+          </NavLink>
+        ))}
+        {navItems.length > 4 && (
+          <button type="button" className="bottom-nav-item" aria-label="More" onClick={() => setOpen(true)}>
+            <MenuIcon size={18} />
+          </button>
+        )}
+      </nav>
       <InstallPrompt />
       {searching && identity?.kind === "STAFF" && (
         <GlobalSearch onClose={() => setSearching(false)} canBrowseStructure={identity.role !== "ACCOUNTANT"} />
