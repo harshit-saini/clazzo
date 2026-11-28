@@ -44,7 +44,7 @@ export class ErrorBoundary extends Component<Props, State> {
         return <div style={{ display: "grid", placeItems: "center", padding: "40px 24px" }}>{card}</div>;
       }
       return (
-        <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24 }}>{card}</div>
+        <div className="auth-canvas">{card}</div>
       );
     }
 

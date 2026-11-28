@@ -12,7 +12,7 @@ export function RequireAuth({ kind }: { kind: "STAFF" | "STUDENT" }) {
   // rather than bouncing a possibly-valid session to the login page.
   if (!identity && connectionError) {
     return (
-      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24 }}>
+      <div className="auth-canvas">
         <div className="card card-lg elev-md" style={{ width: "min(400px, 100%)", textAlign: "center", alignItems: "center" }}>
           <h1 className="auth-title">Can't reach Clazzo</h1>
           <p className="text-muted" style={{ margin: 0 }}>

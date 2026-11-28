@@ -5,6 +5,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { AsyncState } from "../../components/AsyncState";
 import { AttendanceTag } from "../../components/StatusTag";
 import { EmptyState } from "../../components/EmptyState";
+import { SubjectIcon } from "../../components/SubjectIcon";
 import { PageHeader, SectionHeader } from "../../components/PageHeader";
 import { formatTimeRange, formatWeekday, isoDay, rupees } from "../../lib/format";
 import { useDocumentTitle } from "../../lib/useDocumentTitle";
@@ -55,6 +56,36 @@ function groupByDay(sessions: UpcomingSession[]) {
   return days;
 }
 
+function nowHHMM() {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+}
+
+/** Today's class happening now, or the next one coming up. */
+function NextClassHero({ sessions, multipleInstitutes }: { sessions: UpcomingSession[]; multipleInstitutes: boolean }) {
+  const today = isoDay(0);
+  const now = nowHHMM();
+  const todays = sessions.filter((s) => s.date.slice(0, 10) === today && s.status !== "CANCELLED" && s.endTime >= now);
+  const s = todays[0];
+  if (!s) return null;
+  const live = s.startTime <= now;
+  return (
+    <div className="hero-card hero-card-b">
+      <span className="hero-live">{live ? "Happening now" : "Up next today"}</span>
+      <h2 className="hero-title">{s.subject}</h2>
+      <p className="hero-meta">
+        <span>{formatTimeRange(s.startTime, s.endTime)}</span>
+        <span>{s.group}</span>
+        {s.teacher && <span>{s.teacher}</span>}
+        {multipleInstitutes && <span>{s.institute.name}</span>}
+      </p>
+      <div className="hero-art">
+        <SubjectIcon name={s.subject} size={112} />
+      </div>
+    </div>
+  );
+}
+
 function UpcomingSection({ multipleInstitutes }: { multipleInstitutes: boolean }) {
   const { data, loading, error, reload } = useApiData(() => api.get<UpcomingSession[]>("/api/student/upcoming"));
 
@@ -67,25 +98,25 @@ function UpcomingSection({ multipleInstitutes }: { multipleInstitutes: boolean }
             <EmptyState title="No classes scheduled in the next 7 days." />
           ) : (
             <div>
+              <NextClassHero sessions={sessions} multipleInstitutes={multipleInstitutes} />
               {groupByDay(sessions).map((day) => (
                 <div key={day.key}>
                   <h3 className="portal-day">{dayLabel(day.date)}</h3>
-                  <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                  <ul className="lesson-list">
                     {day.items.map((s) => {
                       const cancelled = s.status === "CANCELLED";
                       return (
-                        <li key={s.id} className={`list-row${cancelled ? " portal-session-cancelled" : ""}`}>
-                          <div>
-                            <div className="portal-session-title" style={{ fontWeight: 600 }}>
-                              {s.subject}
-                            </div>
-                            <div className="text-muted" style={{ fontSize: 13 }}>
+                        <li key={s.id} className={`lesson${cancelled ? " lesson-cancelled" : ""}`}>
+                          <SubjectIcon name={s.subject} />
+                          <div className="lesson-main">
+                            <span className="lesson-title">{s.subject}</span>
+                            <span className="lesson-sub">
                               {[multipleInstitutes ? s.institute.name : null, s.group, s.teacher].filter(Boolean).join(" · ")}
-                            </div>
+                            </span>
                           </div>
-                          <div className="row" style={{ gap: 8 }}>
+                          <div className="lesson-meta">
                             {cancelled && <span className="tag tag-danger">Cancelled</span>}
-                            <span style={{ fontSize: 14 }}>{formatTimeRange(s.startTime, s.endTime)}</span>
+                            <span className="meta-pill">{formatTimeRange(s.startTime, s.endTime)}</span>
                           </div>
                         </li>
                       );

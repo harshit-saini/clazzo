@@ -84,7 +84,7 @@ export function ConsentConfirmPage() {
   const steps = ["Get a code", mode === "confirm" ? "Confirm" : "Withdraw", "Done"];
 
   return (
-    <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24 }}>
+    <div className="auth-canvas">
       <div className="card elev-md" style={{ width: "min(420px, 100%)", padding: 36, gap: 18 }}>
         <Link to="/" className="nav-brand" style={{ marginRight: 0 }}>
           Clazzo
