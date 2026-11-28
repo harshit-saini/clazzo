@@ -9,6 +9,8 @@ import { logAudit } from "../lib/audit.js";
 import { sendConsentCodeFor, studentsForGuardian } from "../lib/consent.js";
 import { withEffectiveStatus } from "../lib/invoices.js";
 import { findOrgUnit, studentIdsVisibleToTeacher } from "../lib/orgStructure.js";
+import { instituteToday } from "../lib/institute.js";
+import { attendanceMonth } from "../lib/studentView.js";
 
 const emptyToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 const optionalText = z.preprocess(emptyToUndefined, z.string().trim().max(120).optional());
@@ -158,7 +160,26 @@ export default async function studentRoutes(fastify: FastifyInstance) {
       return { ...student, invoices: [] };
     }
 
-    return { ...student, invoices: student.invoices.map((i) => withEffectiveStatus(i)) };
+    const today = await instituteToday(staffMe.instituteId);
+    return { ...student, invoices: student.invoices.map((i) => withEffectiveStatus(i, today)) };
+  });
+
+  // One month of a student's attendance, for the calendar on their page. A
+  // TEACHER sees only the sessions of subjects they teach.
+  fastify.get("/:id/calendar", async (request, reply) => {
+    const staffMe = asStaff(request.user);
+    const { id } = request.params as { id: string };
+    const { month } = request.query as { month?: string };
+    if (staffMe.role === "ACCOUNTANT") return reply.code(403).send({ error: "Not allowed" });
+    const student = await prisma.student.findFirst({ where: { id, instituteId: staffMe.instituteId }, select: { id: true } });
+    if (!student) return reply.code(404).send({ error: "Not found" });
+    if (staffMe.role === "TEACHER") {
+      const visible = await studentIdsVisibleToTeacher(staffMe.userId, staffMe.instituteId);
+      if (!visible.has(id)) return reply.code(404).send({ error: "Not found" });
+    }
+    return attendanceMonth(id, month ?? new Date().toISOString().slice(0, 7), {
+      teacherId: staffMe.role === "TEACHER" ? staffMe.userId : undefined,
+    });
   });
 
   fastify.post("/", { preHandler: fastify.requireOwner }, async (request, reply) => {

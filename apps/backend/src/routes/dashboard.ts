@@ -5,6 +5,7 @@ import { asStaff } from "../auth/identity.js";
 import { toDateOnly } from "../lib/dates.js";
 import { rosterForSession } from "../lib/orgStructure.js";
 import { isPastDue, remainingOf } from "../lib/invoices.js";
+import { instituteToday } from "../lib/institute.js";
 
 export default async function dashboardRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", fastify.authenticate);
@@ -25,7 +26,7 @@ export default async function dashboardRoutes(fastify: FastifyInstance) {
     if (staffMe.role === "ACCOUNTANT") return [];
 
     const q = request.query as { date?: string; from?: string; to?: string; unmarked?: string };
-    const today = toDateOnly(new Date());
+    const today = await instituteToday(instituteId);
 
     let dateFilter: { equals: Date } | { gte: Date; lte: Date };
     if (q.from || q.to) {
@@ -84,7 +85,7 @@ export default async function dashboardRoutes(fastify: FastifyInstance) {
   fastify.get("/summary", async (request) => {
     const staffMe = asStaff(request.user);
     const { instituteId } = staffMe;
-    const today = toDateOnly(new Date());
+    const today = await instituteToday(instituteId);
     const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
 
     const [activeStudentCount, activeUnitCount, activeCourseCount, todaysSessions, outstandingInvoices, collectedThisMonth] =
@@ -115,7 +116,7 @@ export default async function dashboardRoutes(fastify: FastifyInstance) {
     const unmarkedSessionCount = todaysSessions.filter((s, i) => s.attendance.length < rosterSizes[i]).length;
 
     const outstandingTotal = outstandingInvoices.reduce((sum, inv) => sum.plus(remainingOf(inv)), new Prisma.Decimal(0));
-    const overdueInvoices = outstandingInvoices.filter((inv) => isPastDue(inv));
+    const overdueInvoices = outstandingInvoices.filter((inv) => isPastDue(inv, today));
     const overdueTotal = overdueInvoices.reduce((sum, inv) => sum.plus(remainingOf(inv)), new Prisma.Decimal(0));
 
     // Fee totals are family financial data — fees.ts keeps them from a

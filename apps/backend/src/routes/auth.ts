@@ -6,6 +6,7 @@ import { issueOtpForEmail } from "../auth/issueOtp.js";
 import { isOtpRequestAllowed } from "../auth/rateLimit.js";
 import { verifyOtpCode } from "../auth/verifyOtp.js";
 import { ORG_TEMPLATES } from "../lib/orgStructure.js";
+import { logoUrlFor } from "../lib/institute.js";
 
 const registerSchema = z.object({
   instituteName: z.string().min(1),
@@ -128,7 +129,7 @@ export default async function authRoutes(fastify: FastifyInstance) {
       return reply.code(429).send({ error: "Too many requests. Please wait a minute and try again." });
     }
 
-    const identity = await resolveIdentityByEmail(email);
+    const identity = await resolveIdentityByEmail(email, { includeGuardian: true });
     if (identity) {
       await issueOtpForEmail(email);
     }
@@ -145,7 +146,7 @@ export default async function authRoutes(fastify: FastifyInstance) {
       return reply.code(401).send({ error: result.error, reason: result.reason, attemptsLeft: result.attemptsLeft });
     }
 
-    const identity = await resolveIdentityByEmail(email);
+    const identity = await resolveIdentityByEmail(email, { includeGuardian: true, createGuardian: true });
     if (!identity) {
       // The account was deleted/deactivated between requesting and verifying the code.
       return reply.code(401).send({ error: "Invalid or expired code" });
@@ -157,7 +158,10 @@ export default async function authRoutes(fastify: FastifyInstance) {
 
   fastify.get("/me", { preHandler: fastify.authenticate }, async (request, reply) => {
     if (request.user.kind === "STAFF") {
-      const user = await prisma.user.findUnique({ where: { id: request.user.userId } });
+      const user = await prisma.user.findUnique({
+        where: { id: request.user.userId },
+        include: { institute: { select: { id: true, name: true, timezone: true, logoUpdatedAt: true } } },
+      });
       if (!user) return reply.code(404).send({ error: "Not found" });
       return reply.send({
         kind: "STAFF",
@@ -166,7 +170,14 @@ export default async function authRoutes(fastify: FastifyInstance) {
         email: user.email,
         role: user.role,
         instituteId: user.instituteId,
+        institute: { id: user.institute.id, name: user.institute.name, timezone: user.institute.timezone, logoUrl: logoUrlFor(user.institute) },
       });
+    }
+
+    if (request.user.kind === "GUARDIAN") {
+      const guardian = await prisma.guardianAccount.findUnique({ where: { id: request.user.guardianAccountId } });
+      if (!guardian) return reply.code(404).send({ error: "Not found" });
+      return reply.send({ kind: "GUARDIAN", id: guardian.id, name: guardian.name, email: guardian.email });
     }
 
     const account = await prisma.studentAccount.findUnique({ where: { id: request.user.studentAccountId } });
@@ -187,6 +198,10 @@ export default async function authRoutes(fastify: FastifyInstance) {
       const user = await prisma.user.update({ where: { id: request.user.userId }, data: { name } });
       return reply.send({ id: user.id, name: user.name, email: user.email });
     }
+    if (request.user.kind === "GUARDIAN") {
+      const g = await prisma.guardianAccount.update({ where: { id: request.user.guardianAccountId }, data: { name } });
+      return reply.send({ id: g.id, name: g.name, email: g.email });
+    }
     const account = await prisma.studentAccount.update({ where: { id: request.user.studentAccountId }, data: { name } });
     return reply.send({ id: account.id, name: account.name, email: account.email });
   });
@@ -195,6 +210,11 @@ export default async function authRoutes(fastify: FastifyInstance) {
   // code sent there — otherwise a typo would silently lock the user out.
   fastify.post("/me/email/request", { preHandler: fastify.authenticate }, async (request, reply) => {
     const { newEmail } = emailChangeRequestSchema.parse(request.body);
+    if (request.user.kind === "GUARDIAN") {
+      return reply.code(400).send({
+        error: "Your children are linked to this email by their school. Ask the school to update the guardian email instead.",
+      });
+    }
 
     if (!isOtpRequestAllowed(newEmail)) {
       return reply.code(429).send({ error: "Too many requests. Please wait a minute and try again." });
@@ -216,6 +236,9 @@ export default async function authRoutes(fastify: FastifyInstance) {
     }
     if (await resolveIdentityByEmail(newEmail)) {
       return reply.code(409).send({ error: "That email is already in use" });
+    }
+    if (request.user.kind === "GUARDIAN") {
+      return reply.code(400).send({ error: "Guardians can't change their login email here." });
     }
 
     if (request.user.kind === "STAFF") {

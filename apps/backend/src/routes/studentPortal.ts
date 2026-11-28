@@ -3,7 +3,10 @@ import { prisma } from "../db.js";
 import { asStudent } from "../auth/identity.js";
 import { lineageIds } from "../lib/orgStructure.js";
 import { isPastDue, remainingOf, withEffectiveStatus } from "../lib/invoices.js";
-import { toDateOnly } from "../lib/dates.js";
+import { todayIn, addDays } from "../lib/dates.js";
+import { logoUrlFor } from "../lib/institute.js";
+import { attendanceMonth, receiptFor } from "../lib/studentView.js";
+import { ensurePaymentLink, PaymentUnavailableError, onlinePaymentsAvailable } from "../lib/payments.js";
 
 /// A membership the student can't use yet: waiting on the guardian's first
 /// confirmation, or the guardian has since withdrawn it.
@@ -56,7 +59,7 @@ export default async function studentPortalRoutes(fastify: FastifyInstance) {
     const memberships = await prisma.student.findMany({
       where: { studentAccountId, isActive: true },
       include: {
-        institute: { select: { id: true, name: true, type: true } },
+        institute: { select: { id: true, name: true, type: true, timezone: true, logoUpdatedAt: true } },
         enrollments: {
           where: { status: "ACTIVE" },
           include: { orgUnit: { select: { id: true, name: true, path: true } } },
@@ -77,7 +80,8 @@ export default async function studentPortalRoutes(fastify: FastifyInstance) {
         let overdueAmount = "0.00";
         let attendancePercent: number | null = null;
         if (!gated) {
-          const overdue = m.invoices.filter((inv) => isPastDue(inv));
+          const today = todayIn(m.institute.timezone);
+          const overdue = m.invoices.filter((inv) => isPastDue(inv, today));
           overdueAmount = overdue.reduce((sum, inv) => sum + Number(remainingOf(inv)), 0).toFixed(2);
 
           const rows = await prisma.attendance.findMany({
@@ -91,7 +95,7 @@ export default async function studentPortalRoutes(fastify: FastifyInstance) {
         }
 
         return {
-          institute: m.institute,
+          institute: { id: m.institute.id, name: m.institute.name, type: m.institute.type, logoUrl: logoUrlFor(m.institute) },
           groups: units.map((u) => ({ id: u.id, name: u.name })),
           activeCourseCount: courses.length,
           consentStatus: m.consentStatus,
@@ -107,14 +111,10 @@ export default async function studentPortalRoutes(fastify: FastifyInstance) {
   // included, so "no class Tuesday" is visible rather than a silent gap).
   fastify.get("/upcoming", async (request) => {
     const { studentAccountId } = asStudent(request.user);
-    const today = toDateOnly(new Date());
-    const until = new Date(today);
-    until.setUTCDate(until.getUTCDate() + 7);
-
     const memberships = await prisma.student.findMany({
       where: { studentAccountId, isActive: true, consentStatus: { notIn: ["PENDING", "REVOKED"] } },
       include: {
-        institute: { select: { id: true, name: true } },
+        institute: { select: { id: true, name: true, timezone: true } },
         enrollments: { where: { status: "ACTIVE" }, include: { orgUnit: { select: { path: true } } } },
         courseEnrollments: { select: { courseId: true } },
       },
@@ -129,6 +129,8 @@ export default async function studentPortalRoutes(fastify: FastifyInstance) {
         if (unitIds.length === 0) return [];
 
         const optedIn = new Set(m.courseEnrollments.map((c) => c.courseId));
+        const today = todayIn(m.institute.timezone);
+        const until = addDays(today, 7);
         const sessions = await prisma.classSession.findMany({
           where: { orgUnitId: { in: unitIds }, date: { gte: today, lt: until } },
           include: {
@@ -149,7 +151,7 @@ export default async function studentPortalRoutes(fastify: FastifyInstance) {
             subject: s.course?.name ?? "Class",
             teacher: s.course?.teacher?.name ?? null,
             group: s.orgUnit.name,
-            institute: m.institute,
+            institute: { id: m.institute.id, name: m.institute.name },
           }));
       })
     );
@@ -169,7 +171,7 @@ export default async function studentPortalRoutes(fastify: FastifyInstance) {
     const membership = await prisma.student.findFirst({
       where: { studentAccountId, instituteId, isActive: true },
       include: {
-        institute: { select: { id: true, name: true, type: true } },
+        institute: { select: { id: true, name: true, type: true, timezone: true, logoUpdatedAt: true, onlinePaymentsEnabled: true } },
         enrollments: {
           where: { status: "ACTIVE" },
           include: { orgUnit: { select: { id: true, name: true, path: true } } },
@@ -217,7 +219,14 @@ export default async function studentPortalRoutes(fastify: FastifyInstance) {
     }
 
     return {
-      institute: membership.institute,
+      institute: {
+        id: membership.institute.id,
+        name: membership.institute.name,
+        type: membership.institute.type,
+        timezone: membership.institute.timezone,
+        logoUrl: logoUrlFor(membership.institute),
+        onlinePayments: onlinePaymentsAvailable(membership.institute),
+      },
       groups: units.map((u) => ({
         id: u.id,
         name: u.name,
@@ -233,7 +242,7 @@ export default async function studentPortalRoutes(fastify: FastifyInstance) {
         schedule: c.scheduleSlots,
         attendance: attendanceByCourse.get(c.id) ?? { present: 0, total: 0 },
       })),
-      invoices: membership.invoices.map((i) => withEffectiveStatus(i)),
+      invoices: membership.invoices.map((i) => withEffectiveStatus(i, todayIn(membership.institute.timezone))),
     };
   });
 
@@ -297,5 +306,45 @@ export default async function studentPortalRoutes(fastify: FastifyInstance) {
       total,
       subjects: subjectRows.map((r) => r.course).filter(Boolean),
     };
+  });
+
+  // One month of attendance for the calendar view.
+  fastify.get("/institutes/:instituteId/calendar", async (request, reply) => {
+    const { studentAccountId } = asStudent(request.user);
+    const { instituteId } = request.params as { instituteId: string };
+    const { month } = request.query as { month?: string };
+    const membership = await prisma.student.findFirst({ where: { studentAccountId, instituteId, isActive: true } });
+    if (!membership) return reply.code(404).send({ error: "Not found" });
+    if (isGated(membership.consentStatus)) {
+      return reply.code(403).send({ error: "Access pending guardian confirmation", code: "CONSENT_PENDING" });
+    }
+    return attendanceMonth(membership.id, month ?? new Date().toISOString().slice(0, 7));
+  });
+
+  async function ownInvoice(studentAccountId: string, invoiceId: string) {
+    const inv = await prisma.feeInvoice.findUnique({ where: { id: invoiceId }, include: { student: true } });
+    if (!inv || inv.student.studentAccountId !== studentAccountId || isGated(inv.student.consentStatus)) return null;
+    return inv;
+  }
+
+  fastify.post("/invoices/:invoiceId/pay", async (request, reply) => {
+    const { studentAccountId } = asStudent(request.user);
+    const { invoiceId } = request.params as { invoiceId: string };
+    if (!(await ownInvoice(studentAccountId, invoiceId))) return reply.code(404).send({ error: "Not found" });
+    try {
+      return await ensurePaymentLink(invoiceId);
+    } catch (err) {
+      if (err instanceof PaymentUnavailableError) return reply.code(409).send({ error: err.message });
+      request.log.error(err);
+      return reply.code(502).send({ error: "Couldn't start the payment. Please try again in a moment." });
+    }
+  });
+
+  fastify.get("/payments/:paymentId/receipt", async (request, reply) => {
+    const { studentAccountId } = asStudent(request.user);
+    const { paymentId } = request.params as { paymentId: string };
+    const receipt = await receiptFor(paymentId);
+    if (!receipt || !(await ownInvoice(studentAccountId, receipt.invoice.id))) return reply.code(404).send({ error: "Not found" });
+    return receipt;
   });
 }

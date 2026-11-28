@@ -5,6 +5,7 @@ import { asStaff } from "../auth/identity.js";
 import { eachDateInRange, toDateOnly } from "../lib/dates.js";
 import { findOrgUnit } from "../lib/orgStructure.js";
 import { logAudit } from "../lib/audit.js";
+import { inBackground, notifyCancellations } from "../lib/notify.js";
 
 const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -308,7 +309,9 @@ export default async function scheduleRoutes(fastify: FastifyInstance) {
       staff.role === "OWNER" || (staff.role === "TEACHER" && session.course?.teacherId === staff.userId);
     if (!allowed) return reply.code(403).send({ error: "You can't change this session" });
 
-    return prisma.classSession.update({ where: { id }, data: { status: body.status } });
+    const updated = await prisma.classSession.update({ where: { id }, data: { status: body.status } });
+    if (body.status === "CANCELLED" && session.status !== "CANCELLED") inBackground(() => notifyCancellations([id]));
+    return updated;
   });
 
   // Marks a day off: every still-scheduled session that day (without
@@ -325,17 +328,20 @@ export default async function scheduleRoutes(fastify: FastifyInstance) {
       unitFilter = { path: { startsWith: unit.path } };
     }
 
+    const where = {
+      date: toDateOnly(body.date),
+      status: "SCHEDULED" as const,
+      // A class that already has attendance recorded actually happened —
+      // cancelling it would erase real records from every report.
+      attendance: { none: {} },
+      orgUnit: { instituteId: staff.instituteId, ...unitFilter },
+    };
+    const toCancel = await prisma.classSession.findMany({ where, select: { id: true } });
     const result = await prisma.classSession.updateMany({
-      where: {
-        date: toDateOnly(body.date),
-        status: "SCHEDULED",
-        // A class that already has attendance recorded actually happened —
-        // cancelling it would erase real records from every report.
-        attendance: { none: {} },
-        orgUnit: { instituteId: staff.instituteId, ...unitFilter },
-      },
+      where: { id: { in: toCancel.map((s) => s.id) } },
       data: { status: "CANCELLED" },
     });
+    inBackground(() => notifyCancellations(toCancel.map((s) => s.id)));
 
     await logAudit({
       actor: staff,

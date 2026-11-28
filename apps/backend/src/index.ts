@@ -16,6 +16,10 @@ import studentPortalRoutes from "./routes/studentPortal.js";
 import consentRoutes from "./routes/consent.js";
 import dashboardRoutes from "./routes/dashboard.js";
 import instituteRoutes from "./routes/institute.js";
+import guardianRoutes from "./routes/guardian.js";
+import reportRoutes from "./routes/reports.js";
+import publicRoutes from "./routes/public.js";
+import { startNotificationScheduler } from "./lib/notify.js";
 
 const app = Fastify({ logger: true });
 
@@ -55,10 +59,13 @@ await app.register(studentPortalRoutes, { prefix: "/api/student" });
 await app.register(consentRoutes, { prefix: "/api/consent" });
 await app.register(dashboardRoutes, { prefix: "/api/dashboard" });
 await app.register(instituteRoutes, { prefix: "/api/institute" });
+await app.register(guardianRoutes, { prefix: "/api/guardian" });
+await app.register(reportRoutes, { prefix: "/api/reports" });
+await app.register(publicRoutes, { prefix: "/api" });
 
 const port = Number(process.env.PORT ?? 3001);
 
-app.listen({ port, host: "0.0.0.0" }).catch((err) => {
+app.listen({ port, host: "0.0.0.0" }).then(() => startNotificationScheduler()).catch((err) => {
   app.log.error(err);
   process.exit(1);
 });

@@ -1,6 +1,6 @@
 import { Prisma, type FeePayment, type InvoiceStatus } from "@prisma/client";
 import { prisma } from "../db.js";
-import { toDateOnly } from "./dates.js";
+import { todayIn } from "./dates.js";
 
 type DbClient = typeof prisma | Prisma.TransactionClient;
 
@@ -9,7 +9,7 @@ type DbClient = typeof prisma | Prisma.TransactionClient;
  * and due date. Accepts a transaction client so callers that create a
  * payment and recalculate status in the same request can do both atomically.
  */
-export async function recalculateInvoiceStatus(invoiceId: string, db: DbClient = prisma) {
+export async function recalculateInvoiceStatus(invoiceId: string, db: DbClient = prisma, today: Date = todayIn()) {
   const invoice = await db.feeInvoice.findUniqueOrThrow({
     where: { id: invoiceId },
     include: { payments: true },
@@ -28,7 +28,7 @@ export async function recalculateInvoiceStatus(invoiceId: string, db: DbClient =
     status = "PAID";
   } else if (paid.gt(0)) {
     status = "PARTIAL";
-  } else if (invoice.dueDate < new Date()) {
+  } else if (invoice.dueDate < today) {
     status = "OVERDUE";
   } else {
     status = "PENDING";
@@ -48,18 +48,18 @@ export async function recalculateInvoiceStatus(invoiceId: string, db: DbClient =
  * money. Overdue is therefore decided at read time: anything still owing
  * (PENDING / PARTIAL / OVERDUE) whose due date is before today.
  */
-export function isPastDue(invoice: { status: InvoiceStatus; dueDate: Date }, now = new Date()): boolean {
+/** `today` is the institute-local date key (see lib/institute.ts instituteToday). */
+export function isPastDue(invoice: { status: InvoiceStatus; dueDate: Date }, today: Date): boolean {
   if (invoice.status === "PAID" || invoice.status === "CANCELLED") return false;
-  return invoice.dueDate < toDateOnly(now);
+  return invoice.dueDate < today;
 }
 
-export function withEffectiveStatus<T extends { status: InvoiceStatus; dueDate: Date }>(invoice: T, now = new Date()): T {
-  return isPastDue(invoice, now) ? { ...invoice, status: "OVERDUE" as const } : invoice;
+export function withEffectiveStatus<T extends { status: InvoiceStatus; dueDate: Date }>(invoice: T, today: Date): T {
+  return isPastDue(invoice, today) ? { ...invoice, status: "OVERDUE" as const } : invoice;
 }
 
 /** Prisma `where` fragment matching the effective status above, in the DB. */
-export function effectiveStatusWhere(status: string, now = new Date()): Prisma.FeeInvoiceWhereInput {
-  const today = toDateOnly(now);
+export function effectiveStatusWhere(status: string, today: Date): Prisma.FeeInvoiceWhereInput {
   switch (status) {
     case "OVERDUE":
       return { status: { in: ["PENDING", "PARTIAL", "OVERDUE"] }, dueDate: { lt: today } };

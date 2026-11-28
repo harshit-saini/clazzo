@@ -27,6 +27,27 @@ model Institute {
   type      OrgType  @default(COACHING)
   createdAt DateTime @default(now())
 
+  /// IANA time zone the institute runs in. "Today", overdue fees and
+  /// session generation are all decided in this zone, not the server's.
+  timezone String @default("Asia/Kolkata")
+
+  /// Branding: a small raster logo kept in the database (PNG/JPEG/WebP,
+  /// size-capped at upload) so no separate file store is needed.
+  logo          Bytes?
+  logoMime      String?
+  logoUpdatedAt DateTime?
+
+  /// Parent notifications (WhatsApp or SMS to the guardian's phone).
+  notifyChannel       NotifyChannel @default(WHATSAPP)
+  notifyAbsence       Boolean       @default(false)
+  notifyFeeReminders  Boolean       @default(false)
+  notifyCancellations Boolean       @default(false)
+
+  /// Lets students/guardians pay invoices online via a payment link.
+  onlinePaymentsEnabled Boolean @default(false)
+
+  notifications Notification[]
+
   users     User[]
   students  Student[]
   orgLevels OrgLevel[]
@@ -154,7 +175,7 @@ model OrgUnit {
   level       OrgLevel? @relation(fields: [levelId], references: [id])
   name        String
   path        String // "/rootId/.../selfId/" — includes self
-  depth       Int    @default(0)
+  depth       Int       @default(0)
   isActive    Boolean   @default(true)
   createdAt   DateTime  @default(now())
 
@@ -215,17 +236,28 @@ model Course {
 /// (self-signup or their first invite), then links to a Student row (a
 /// per-institute membership) at every school/coaching-center they join.
 model StudentAccount {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  createdAt     DateTime @default(now())
+  /// Declared at self-signup. A minor must name a guardian, and that
+  /// guardian's consent is then required for every institute that later
+  /// invites this account — even if staff didn't enter a guardian email.
+  isMinor       Boolean  @default(false)
+  guardianEmail String?
+
+  memberships Student[]
+}
+
+/// A parent/guardian's login. Their children are the Student rows whose
+/// guardianEmail matches this email (at any institute), so there is no
+/// link table to keep in sync — staff editing the guardian email on a
+/// student is what grants or removes access. Created on first login.
+model GuardianAccount {
   id        String   @id @default(cuid())
   name      String
   email     String   @unique
   createdAt DateTime @default(now())
-  /// Declared at self-signup. A minor must name a guardian, and that
-  /// guardian's consent is then required for every institute that later
-  /// invites this account — even if staff didn't enter a guardian email.
-  isMinor       Boolean @default(false)
-  guardianEmail String?
-
-  memberships Student[]
 }
 
 enum ConsentStatus {
@@ -282,6 +314,7 @@ model Student {
 
   @@index([instituteId])
   @@index([studentAccountId])
+  @@index([guardianEmail])
 }
 
 enum EnrollmentStatus {
@@ -444,6 +477,12 @@ model FeeInvoice {
   period    String?
   createdAt DateTime      @default(now())
 
+  /// The current online payment link (Razorpay) for this invoice, and the
+  /// balance it was created for — a new link is made when the balance changes.
+  paymentLinkId     String?
+  paymentLinkUrl    String?
+  paymentLinkAmount Decimal? @db.Decimal(10, 2)
+
   payments FeePayment[]
 
   @@index([studentId])
@@ -458,20 +497,70 @@ enum PaymentMethod {
   BANK_TRANSFER
   CHEQUE
   OTHER
+  /// Paid through an online payment link (UPI, card, netbanking…).
+  ONLINE
 }
 
 /// A payment recorded against an invoice. An invoice can have several
 /// (partial payments); status on the invoice is derived from the sum.
 model FeePayment {
-  id           String        @id @default(cuid())
-  invoiceId    String
-  invoice      FeeInvoice    @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  amount       Decimal       @db.Decimal(10, 2)
-  method       PaymentMethod
-  paidAt       DateTime      @default(now())
-  notes        String?
-  recordedById String?
-  recordedBy   User?         @relation("PaymentRecordedBy", fields: [recordedById], references: [id])
+  id                String        @id @default(cuid())
+  invoiceId         String
+  invoice           FeeInvoice    @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount            Decimal       @db.Decimal(10, 2)
+  method            PaymentMethod
+  paidAt            DateTime      @default(now())
+  notes             String?
+  recordedById      String?
+  recordedBy        User?         @relation("PaymentRecordedBy", fields: [recordedById], references: [id])
+  /// The payment gateway's payment id, unique so a re-delivered webhook
+  /// can never record the same payment twice.
+  providerPaymentId String?       @unique
 
   @@index([invoiceId])
+}
+
+// ─── Parent notifications ───────────────────────────────────────────────
+
+enum NotifyChannel {
+  WHATSAPP
+  SMS
+}
+
+enum NotificationKind {
+  ABSENCE
+  FEE_DUE
+  FEE_OVERDUE
+  CANCELLATION
+  TEST
+}
+
+enum NotificationStatus {
+  SENT
+  FAILED
+  /// Not sent on purpose (no phone on file, invalid number, …).
+  SKIPPED
+  /// Logged instead of sent because no messaging provider is configured.
+  LOGGED
+}
+
+/// One message to a guardian. Doubles as the send log staff can read and
+/// as the de-duplication record: `dedupeKey` is unique, so the same
+/// absence or reminder is never sent twice even if a trigger re-fires.
+model Notification {
+  id          String             @id @default(cuid())
+  instituteId String
+  institute   Institute          @relation(fields: [instituteId], references: [id], onDelete: Cascade)
+  studentId   String?
+  channel     NotifyChannel
+  kind        NotificationKind
+  to          String
+  body        String
+  status      NotificationStatus
+  providerId  String?
+  error       String?
+  dedupeKey   String?            @unique
+  createdAt   DateTime           @default(now())
+
+  @@index([instituteId, createdAt])
 }
