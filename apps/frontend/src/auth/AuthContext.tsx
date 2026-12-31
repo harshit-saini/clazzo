@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { ApiError, api, getToken, setToken, setUnauthorizedHandler } from "../lib/api";
+import { ApiError, api, getToken, setReachedHandler, setToken, setUnauthorizedHandler } from "../lib/api";
 import { setAppTimeZone } from "../lib/format";
 
 export interface StaffIdentity {
@@ -117,6 +117,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!connectionError) return;
+    setReachedHandler(() => setConnectionError(false));
+    return () => setReachedHandler(null);
+  }, [connectionError]);
 
   // Came back online while running on a cached identity — re-validate.
   useEffect(() => {

@@ -70,8 +70,8 @@ let flushing = false;
 
 /**
  * Sends every queued roster. A draft is removed only once the server has
- * accepted it; a network failure leaves it queued for next time, and a
- * rejection (e.g. the student list changed) un-queues it so the teacher can
+ * accepted it; a network failure or an expired sign-in leaves it queued for
+ * next time, and a rejection (e.g. the student list changed) un-queues it so the teacher can
  * fix it on the page instead of it retrying forever.
  */
 export async function flushAttendanceQueue(): Promise<{ sent: number; failed: number }> {
@@ -89,7 +89,8 @@ export async function flushAttendanceQueue(): Promise<{ sent: number; failed: nu
         localStorage.removeItem(draftKey(sessionId));
         sent += 1;
       } catch (err) {
-        if (err instanceof ApiError && err.isNetworkError) break;
+        // Offline, or signed out meanwhile: keep it queued for next time.
+        if (err instanceof ApiError && (err.isNetworkError || err.status === 401)) break;
         localStorage.setItem(draftKey(sessionId), JSON.stringify({ ...draft, queued: false }));
         failed += 1;
       }

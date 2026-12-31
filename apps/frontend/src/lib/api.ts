@@ -21,6 +21,13 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   onUnauthorized = handler;
 }
 
+// AuthContext also listens here, so the "can't reach Clazzo" banner goes away
+// as soon as any request gets through again.
+let onReached: (() => void) | null = null;
+export function setReachedHandler(handler: (() => void) | null) {
+  onReached = handler;
+}
+
 export class ApiError extends Error {
   /** HTTP status, or 0 when the request never reached the server. */
   status: number;
@@ -65,6 +72,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     throw new ApiError(0, "Can't reach the server. Check your connection and try again.");
   }
 
+  if (res.ok) onReached?.();
   if (res.status === 204) return undefined as T;
 
   const contentType = res.headers.get("content-type") ?? "";

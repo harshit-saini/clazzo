@@ -47,7 +47,8 @@ interface StoredDraft {
   queued: boolean;
 }
 
-
+/** How often a save that couldn't reach the server is tried again. */
+const RETRY_MS = 20_000;
 
 function loadDraft(sessionId: string): StoredDraft | null {
   try {
@@ -70,6 +71,11 @@ export function AttendanceMarkPage() {
     [sessionId]
   );
   useDocumentTitle(data ? `Attendance — ${data.session.orgUnit.name}` : "Attendance");
+
+  // While this page is open it owns its roster, even if it hasn't loaded yet;
+  // the app-wide sync takes over (and sends any queued marks) once the
+  // teacher moves on.
+  useEffect(() => claimSession(sessionId), [sessionId]);
 
   return (
     <AsyncState loading={loading} error={error} data={data} onRetry={reload} backTo="/dashboard" backLabel="Back to dashboard">
@@ -94,25 +100,25 @@ function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceDat
   // An unfinished draft from an earlier visit (a closed tab, a dead
   // connection) is restored instead of being thrown away.
   const stored = useMemo(() => loadDraft(sessionId), [sessionId]);
-  const restorable = stored && !sameDraft({ ...baseline, ...stored.statuses }, baseline);
+  const restorable =
+    stored && (!sameDraft({ ...baseline, ...stored.statuses }, baseline) || (stored.queued && !alreadyMarked));
   const [draft, setDraft] = useState<Draft>(restorable ? { ...baseline, ...stored.statuses } : baseline);
   const [restored, setRestored] = useState(Boolean(restorable));
   const [queued, setQueued] = useState(Boolean(restorable && stored.queued));
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const dirty = !sameDraft(draft, baseline);
+  // Everyone present looks unchanged on a class nobody has marked yet, but
+  // the server still has to be told.
+  const waiting = queued && (dirty || !alreadyMarked);
   const savingRef = useRef(false);
-
-  // While this page is open it owns its roster; the app-wide sync takes over
-  // (and sends any queued marks) once the teacher moves on.
-  useEffect(() => claimSession(sessionId), [sessionId]);
 
   // Persist the draft as it changes; clear it once it matches the server.
   useEffect(() => {
-    if (dirty) localStorage.setItem(draftKey(sessionId), JSON.stringify({ statuses: draft, queued } satisfies StoredDraft));
+    if (dirty || waiting) localStorage.setItem(draftKey(sessionId), JSON.stringify({ statuses: draft, queued } satisfies StoredDraft));
     else localStorage.removeItem(draftKey(sessionId));
     announceQueueChange();
-  }, [draft, queued, dirty, sessionId]);
+  }, [draft, queued, dirty, waiting, sessionId]);
 
   // Warn before closing the tab with marks that haven't been saved.
   useEffect(() => {
@@ -128,13 +134,13 @@ function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceDat
     if (savingRef.current) return;
     savingRef.current = true;
     setBusy(true);
-    setSaveError(null);
     try {
       await api.post(`/api/sessions/${sessionId}/attendance`, {
         records: Object.entries(draft).map(([studentId, status]) => ({ studentId, status })),
       });
+      // `queued` stays as it is: changing it here would store the draft again
+      // just before the page closes.
       localStorage.removeItem(draftKey(sessionId));
-      setQueued(false);
       showToast(queued ? "Attendance sent — it was waiting for a connection." : "Attendance saved.");
       navigate("/dashboard");
     } catch (err) {
@@ -143,9 +149,12 @@ function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceDat
         // the network is back, rather than losing a class's attendance.
         setQueued(true);
         setSaveError(
-          "You're offline. Your marks are kept on this device and will be sent automatically when you're back online — even if you leave this page."
+          `${navigator.onLine ? "We can't reach Clazzo right now." : "You're offline."} Your marks are kept on this device and will be sent when you're connected again, even if you leave this page.`
         );
       } else {
+        // Refused, not lost: sending the same marks again won't help. After an
+        // expired sign-in it will, so those stay queued.
+        if (!(err instanceof ApiError && err.status === 401)) setQueued(false);
         setSaveError(err instanceof ApiError ? err.message : "Could not save attendance. Please try again.");
       }
     } finally {
@@ -154,10 +163,20 @@ function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceDat
     }
   }, [draft, navigate, queued, sessionId, showToast]);
 
-  // Back online with a queued save: send it.
+  // A save waiting for a connection is sent as soon as the device is online,
+  // then tried again now and then in case it is the server that's down.
+  const retryRef = useRef(() => {});
+  retryRef.current = () => {
+    if (waiting) void save();
+  };
   useEffect(() => {
-    if (online && queued && dirty) void save();
-  }, [online, queued, dirty, save]);
+    if (online) retryRef.current();
+  }, [online]);
+  useEffect(() => {
+    if (!online || !waiting) return;
+    const timer = window.setInterval(() => retryRef.current(), RETRY_MS);
+    return () => window.clearInterval(timer);
+  }, [online, waiting]);
 
   function set(studentId: string, status: Status) {
     setDraft((d) => ({ ...d, [studentId]: status }));

@@ -568,10 +568,12 @@ a.nav-brand:not(.btn), a.nav-brand:not(.btn):hover { color: inherit; }
 }
 
 .offline-banner {
-  position: sticky; top: 0; z-index: 90; text-align: center; font-size: 13px;
+  position: sticky; top: 0; z-index: 40; text-align: center; font-size: 13px;
   padding: calc(8px + env(safe-area-inset-top)) 16px 8px;
   background: var(--color-warning-100); color: var(--color-warning-800);
 }
+/* Shown under the offline banner; stuck to the same spot it would hide it. */
+.sync-banner { position: static; }
 .install-card {
   position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 75;
   max-width: 440px; margin-inline: auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
@@ -589,6 +591,27 @@ body:has(.sticky-bar) .install-card { display: none; }
   backdrop-filter: blur(6px);
 }
 .sticky-bar .form-error { flex-basis: 100%; margin: 0; }
+/* The bar would cover most of a very short screen (a phone on its side, or a
+   page zoomed right in), so there it waits at the end of the list. */
+@media (max-height: 480px) {
+  .sticky-bar { position: static; }
+}
+/* Elsewhere it leaves this much room for what it would cover: students reached
+   with Tab, and toasts, which would sit on the Save button. */
+@media (min-height: 481px) {
+  html:has(.sticky-bar) { --bar-space: 110px; }
+  html:has(.sticky-bar .form-error) { --bar-space: 130px; }
+  html:has(.sticky-bar) .toast-stack { bottom: calc(var(--bar-space) + env(safe-area-inset-bottom)); }
+}
+@media (min-height: 481px) and (max-width: 860px) {
+  html:has(.sticky-bar) { --bar-space: 210px; }
+  html:has(.sticky-bar .form-error) { --bar-space: 300px; }
+}
+/* The banner sticks to the top on wide screens. */
+html:has(.offline-banner) :focus-visible { scroll-margin-top: 60px; }
+/* The focused input has no size of its own, so this makes room for the whole
+   row. (scroll-padding would also move the page when a student is clicked.) */
+.att-opt input:focus-visible { scroll-margin: 100px 0 var(--bar-space, 40px); }
 .theme-toggle { width: 100%; justify-content: flex-start; }
 
 /* Attendance marking — one row per student, four equal tap targets. */
@@ -640,6 +663,8 @@ body:has(.sticky-bar) .install-card { display: none; }
     position: absolute; top: 100%; left: 0; right: 0; z-index: 49;
     background: var(--color-bg); padding: 8px 24px 20px;
     border-bottom: 1px solid var(--color-divider);
+    /* The nav stays put, so on a short screen the menu has to scroll itself. */
+    max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); overflow-y: auto;
   }
   /* 44px rows: bare 14px links were ~22px tall. */
   .nav-links.nav-links-open a:not(.btn) { display: flex; align-items: center; min-height: 44px; }
@@ -833,7 +858,8 @@ a.tree-name:not(.btn):hover { color: var(--color-link); text-decoration: underli
 }
 .mk-nav-links { display: flex; align-items: center; gap: var(--space-4); flex: 1; }
 .mk-nav-links .nav-spacer { flex: 1; }
-.mk-anchor { scroll-margin-top: 72px; }
+/* Keeps menu targets and anything reached with Shift+Tab out from under it. */
+html:has(.mk-nav) { scroll-padding-top: 72px; }
 
 .mk-hero { position: relative; overflow: hidden; }
 .mk-hero-blob { position: absolute; border-radius: 50%; z-index: 0; }
@@ -1027,7 +1053,7 @@ body {
 .stat-grid > .stat-card:nth-child(6n+5) { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
 .stat-grid > .stat-card:nth-child(6n+6) { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
 .stat-label { font-size: 12.5px; font-weight: 600; opacity: 0.85; }
-.stat-value { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; color: var(--color-text); }
+.stat-value { font-size: var(--stat-size, 30px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; color: var(--color-text); }
 /* Shrinks a long figure (₹12,80,600) to the width of its own tile instead of
    letting it run over the edge. --stat-digits is the figure's length in
    digit-widths, set by StatCard; one digit is about 0.66em at most. */

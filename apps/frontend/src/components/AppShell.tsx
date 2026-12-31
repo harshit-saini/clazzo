@@ -238,8 +238,8 @@ export function AppShell({
       <main id="main-content" ref={mainRef} className="app-shell-main">
         {(!online || connectionError) && (
           <div className="offline-banner" role="status">
-            {online ? "We can't reach Clazzo right now." : "You're offline."} New pages will load once you're connected again.
-            {marksAttendance && " Attendance you mark on an open class is kept on this device and sent then."}
+            {online ? "We can't reach Clazzo right now. Try again in a moment." : "You're offline. New pages will load once you're connected again."}
+            {marksAttendance && " Attendance still works on a class you already have open: press Save, and it's sent when you reconnect."}
           </div>
         )}
         <AttendanceSync />
