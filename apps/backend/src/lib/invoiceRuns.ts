@@ -72,18 +72,18 @@ interface Membership {
  * it once; two with their own fees cost both. An invoice at a sub-group's own
  * fee is filed under that sub-group, any other under the group being billed.
  *
- * What a student has been billed for the month is looked up across the whole
- * program, so it makes no difference which of its groups is billed first. An
- * invoice covers
+ * What a student owes and has been billed is worked out over all their groups,
+ * so it makes no difference which of them is billed first. An invoice pays for
  *  - the fee it charged, wherever it is filed;
  *  - any group that was on that fee when it was made, if the group's fee has
  *    been changed since;
- *  - a group they have moved to, if they have left the one it paid for.
+ *  - otherwise, one group they have joined since, in place of one they've left.
  * One that doesn't record a fee (an amount entered by hand, or an invoice from
- * before fees were recorded) covers its group and everything inside it.
+ * before fees were recorded) pays for its group and everything inside it.
  *
- * Other programs don't count: a student taking both JEE and NEET pays for
- * both. Archived groups are left out, but what was billed there still counts.
+ * So someone taking both JEE and NEET pays for both, and someone who swaps one
+ * for the other pays once. Archived groups are left out, but what was billed
+ * there still counts.
  */
 export async function planInvoiceRun(
   unit: { id: string; instituteId: string; name: string; path: string },
@@ -96,10 +96,8 @@ export async function planInvoiceRun(
   // The group itself and everything above it.
   const above = lineageIds(unit.path);
   const inside = await db.orgUnit.findMany({ where: { path: { startsWith: unit.path } }, select: { id: true, name: true } });
-  const unitIds = new Set([...above, ...inside.map((u) => u.id)]);
 
-  // Every group these students are in, because an invoice that pays for
-  // another of them mustn't be taken as payment for one in this run.
+  // Every group these students are in, here or not.
   const active = { status: "ACTIVE", orgUnit: { isActive: true, path: { startsWith: unit.path } } } as const;
   const enrollments = await db.enrollment.findMany({
     where: { status: "ACTIVE", orgUnit: { isActive: true }, student: { isActive: true, enrollments: { some: active } } },
@@ -117,7 +115,12 @@ export async function planInvoiceRun(
     include: { orgUnit: { select: { id: true, name: true, path: true } } },
   });
   const existing = await db.feeInvoice.findMany({
-    where: { orgUnit: { path: { startsWith: `/${above[0]}/` } }, period, status: { not: "CANCELLED" } },
+    where: {
+      orgUnit: { instituteId: unit.instituteId },
+      period,
+      status: { not: "CANCELLED" },
+      student: { isActive: true, enrollments: { some: active } },
+    },
     select: { studentId: true, orgUnit: { select: { id: true, path: true } }, feeOrgUnitId: true, createdAt: true },
   });
 
@@ -135,7 +138,7 @@ export async function planInvoiceRun(
   /** The fee for someone enrolled at `path`, and the group to file it under. */
   const feeAt = (path: string): Fee | null => {
     // An amount entered for this run applies to everyone in it.
-    if (options.amount !== undefined) {
+    if (options.amount !== undefined && path.startsWith(unit.path)) {
       const dueDate = dueOn(nearestStructure(unit.path)?.dueDayOfMonth);
       return { fileUnder: unit.id, setOn: unit, setAt: null, amount: new Prisma.Decimal(options.amount), billingCycle: null, dueDate };
     }
@@ -165,35 +168,46 @@ export async function planInvoiceRun(
     const history = billed.get(studentId) ?? [];
 
     // One charge per fee: two batches on the parent's fee cost it once.
-    const charges = [
-      ...groupValues(groups.filter((g) => g.path.startsWith(unit.path)), (g) => feeAt(g.path)?.fileUnder ?? NO_FEE, (g) => g).values(),
-    ].map((chargeGroups) => ({ fee: feeAt(chargeGroups[0].path), groups: chargeGroups }));
+    const charges = [...groupValues(groups, (g) => feeAt(g.path)?.setOn.id ?? NO_FEE, (g) => g).values()].map((chargeGroups) => ({
+      fee: feeAt(chargeGroups[0].path),
+      groups: chargeGroups,
+    }));
 
-    const covers = (invoice: (typeof existing)[number], charge: (typeof charges)[number]) => {
-      const filedUnder = invoice.orgUnit!;
+    const paysFor = (invoice: (typeof existing)[number], { fee, groups }: (typeof charges)[number]) => {
+      const filedUnder = invoice.orgUnit!.path;
+      if (fee?.setAt && fee.setOn.id === invoice.feeOrgUnitId) return true;
       // An amount entered for this run is for anyone not billed here yet.
-      if (options.amount !== undefined) return unitIds.has(filedUnder.id);
-      if (charge.fee && charge.fee.setOn.id === invoice.feeOrgUnitId) return true;
-
-      const paidFor = ({ path, since }: Membership) =>
-        invoice.feeOrgUnitId
-          ? since <= invoice.createdAt && nearestStructure(path, invoice.createdAt)?.orgUnitId === invoice.feeOrgUnitId
-          : path.startsWith(filedUnder.path);
-      if (charge.groups.some(paidFor)) return true;
-
-      // It may have paid for a group they've left for this one, or for a batch
-      // they've left while staying in the group around it.
-      const instead = ({ path, since }: Membership) => since > invoice.createdAt || filedUnder.path.startsWith(path);
-      return (
-        charge.groups.every(instead) &&
-        !groups.some((g) => paidFor(g) || nearestStructure(g.path)?.orgUnitId === invoice.feeOrgUnitId)
+      if (fee && !fee.setAt && filedUnder.startsWith(unit.path)) return true;
+      return groups.some(
+        ({ path, since }) =>
+          since <= invoice.createdAt &&
+          (invoice.feeOrgUnitId
+            ? nearestStructure(path, invoice.createdAt)?.orgUnitId === invoice.feeOrgUnitId
+            : path.startsWith(filedUnder))
       );
     };
+    const paid = new Set(charges.filter((charge) => history.some((invoice) => paysFor(invoice, charge))));
+
+    // What they were billed for groups they've left goes to the ones they
+    // joined instead, first come first served.
+    const spare = history.filter((invoice) => !charges.some((charge) => paysFor(invoice, charge)));
+    const joined = ({ groups }: (typeof charges)[number]) => Math.min(...groups.map((g) => g.since.getTime()));
+    const unpaid = charges.filter((charge) => charge.fee && !paid.has(charge)).sort((a, b) => joined(a) - joined(b));
+    for (const charge of unpaid) {
+      const index = spare.findIndex((invoice) =>
+        // Or left a batch, and stayed in the group around it.
+        charge.groups.every(({ path, since }) => since > invoice.createdAt || invoice.orgUnit!.path.startsWith(path))
+      );
+      if (index === -1) continue;
+      spare.splice(index, 1);
+      paid.add(charge);
+    }
 
     let created = 0;
     let alreadyBilled = false;
     for (const charge of charges) {
-      if (history.some((invoice) => covers(invoice, charge))) {
+      if (!charge.groups.some((g) => g.path.startsWith(unit.path))) continue;
+      if (paid.has(charge)) {
         alreadyBilled = true;
         continue;
       }
@@ -245,7 +259,7 @@ export async function planInvoiceRun(
   const uniform = fees.every((f) => f.amount === first?.amount && f.dueDate.getTime() === first.dueDate.getTime());
 
   return {
-    hasFee: options.amount !== undefined || [...unitIds].some((id) => structureOn.has(id)),
+    hasFee: options.amount !== undefined || [...above, ...inside.map((u) => u.id)].some((id) => structureOn.has(id)),
     invoices,
     summary: {
       period,
