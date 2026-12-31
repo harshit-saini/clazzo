@@ -2090,8 +2090,8 @@ function GenerateInvoicesModal({
       <form id="generate-invoices-form" onSubmit={submit}>
         <p className="sd-help" style={{ marginTop: 0, marginBottom: 14 }}>
           Bills everyone in {unit.name} and the groups inside it for one month. Each student is charged their own group&rsquo;s fee, or the nearest
-          parent group&rsquo;s if it has none. Students already billed for that month through these groups, or one above them, are skipped, so it is
-          safe to run again after new admissions.
+          parent group&rsquo;s if it has none. Anyone who has already been charged it for that month is skipped, so it is safe to run
+          again after new admissions.
         </p>
         <FormField label="Month" required error={periodError}>
           <TextInput type="month" value={period} onChange={(e) => changePeriod(e.target.value)} />

@@ -11,6 +11,8 @@ export interface InvoiceRun {
   withoutFee: number;
   /** Students who get more than one invoice, for groups with different fees. */
   withSeveral: number;
+  /** Students left out because their only groups here are archived. Missing from older backends. */
+  onlyArchived?: number;
   total: string;
   /** One entry for each fee charged in this run. Missing from older backends. */
   fees?: {
@@ -31,11 +33,14 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 /** The preview both "Generate invoices" dialogs show before creating anything. */
 export function InvoiceRunPreview({ run }: { run: InvoiceRun }) {
   const fees = run.fees ?? [];
+  const archived = run.onlyArchived ?? 0;
   const others = [
     run.skipped > 0 && `${count(run.skipped, "student is", "students are")} already billed and will be skipped.`,
     run.withoutFee > 0 && `${count(run.withoutFee, "student has", "students have")} no fee set for their group and won't be billed.`,
     run.withSeveral > 0 &&
       `${count(run.withSeveral, "student is", "students are")} in groups with different fees and will get an invoice for each.`,
+    archived > 0 &&
+      `${count(archived, "student is", "students are")} only in ${archived === 1 ? "an archived group" : "archived groups"} and won't be billed.`,
   ].filter(Boolean);
   // A run charges the full fee, however often it is meant to be paid.
   const notMonthly = fees.filter((f) => f.billingCycle === "ONE_TIME" || f.billingCycle === "QUARTERLY");
@@ -47,7 +52,7 @@ export function InvoiceRunPreview({ run }: { run: InvoiceRun }) {
           {run.studentCount === 0
             ? "This group has no active students."
             : run.skipped === run.studentCount
-              ? `Nothing to create. Everyone is already billed for ${run.period}, through this group or one above or inside it.`
+              ? `Nothing to create. Everyone is already billed for ${run.period}.`
               : `Nothing to create for ${run.period}.`}
         </strong>
       ) : (
@@ -64,7 +69,7 @@ export function InvoiceRunPreview({ run }: { run: InvoiceRun }) {
           </ul>
         </>
       )}
-      {run.skipped < run.studentCount && others.length > 0 && <p>{others.join(" ")}</p>}
+      {(run.skipped < run.studentCount || archived > 0) && others.length > 0 && <p>{others.join(" ")}</p>}
       {notMonthly.map((f) => (
         <p key={f.orgUnitId}>
           The {f.group} fee is {f.billingCycle === "QUARTERLY" ? "quarterly" : "one-time"}, and this run charges all of it.

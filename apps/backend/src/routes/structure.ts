@@ -257,15 +257,20 @@ export default async function structureRoutes(fastify: FastifyInstance) {
       return reply.code(404).send({ error: "Unit or student not found" });
     }
 
-    const enrollments = await prisma.$transaction(
-      requested.map((studentId) =>
+    const [, ...enrollments] = await prisma.$transaction([
+      // Coming back after leaving counts as joining now, not when they first did.
+      prisma.enrollment.updateMany({
+        where: { orgUnitId, studentId: { in: requested }, status: { not: "ACTIVE" } },
+        data: { status: "ACTIVE", enrolledAt: new Date() },
+      }),
+      ...requested.map((studentId) =>
         prisma.enrollment.upsert({
           where: { orgUnitId_studentId: { orgUnitId, studentId } },
-          update: { status: "ACTIVE" },
+          update: {},
           create: { orgUnitId, studentId, status: "ACTIVE" },
         })
-      )
-    );
+      ),
+    ]);
 
     await logAudit({
       actor: request.user,

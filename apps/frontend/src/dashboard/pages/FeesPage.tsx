@@ -241,8 +241,8 @@ export function FeesPage() {
 /**
  * Bills a whole group for a month in one go. Always previews first (dry
  * run) so the owner sees how many invoices — and how much money — before
- * anything is written; students already billed for that month, through this
- * group or one above or inside it, are skipped, so nobody is billed twice.
+ * anything is written; students already charged for that month are skipped,
+ * so nobody is billed twice.
  */
 function GenerateInvoicesModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const formId = useId();
@@ -305,8 +305,7 @@ function GenerateInvoicesModal({ onClose, onDone }: { onClose: () => void; onDon
       >
         <p className="text-muted" style={{ marginTop: 0 }}>
           Bills every active student in a group and the groups inside it. Each one is charged their own group's fee, or the
-          nearest parent group's if it has none. Anyone already billed for the month through these groups, or one above them, is
-          skipped.
+          nearest parent group's if it has none. Anyone who has already been charged it for the month is skipped.
         </p>
         <FormField label="Group" required error={fields.orgUnitId}>
           <GroupSelect
