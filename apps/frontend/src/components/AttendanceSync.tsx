@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from "react";
 import { useAuth } from "../auth/AuthContext";
-import { adoptOldSheets, flushAttendanceQueue, useQueuedCount } from "../lib/attendanceQueue";
+import { flushAttendanceQueue, useQueuedCount } from "../lib/attendanceQueue";
 import { useToast } from "./ToastContext";
 
 /** How often waiting sheets are tried again, in case it's the server that's down and not the connection. */
@@ -25,7 +25,6 @@ export function AttendanceSync() {
 
   useEffect(() => {
     if (!userId) return;
-    adoptOldSheets(userId);
     send();
     window.addEventListener("online", send);
     return () => window.removeEventListener("online", send);

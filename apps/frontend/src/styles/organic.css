@@ -591,29 +591,20 @@ body:has(.sticky-bar) .install-card { display: none; }
   backdrop-filter: blur(6px);
 }
 .sticky-bar .form-error { flex-basis: 100%; margin: 0; }
+/* At the bottom, toasts would sit on the Save button. */
+html:has(.sticky-bar) .toast-stack { top: calc(20px + env(safe-area-inset-top)); bottom: auto; }
+/* The banner sticks to the top on wide screens. */
+html:has(.offline-banner) :focus-visible { scroll-margin-top: 84px; }
+/* The focused input has no size of its own, so this makes room for the whole
+   row, clear of the bar: `--bar-space` is measured by the page. (scroll-padding
+   would also move the page when a student is clicked.) */
+.att-opt input:focus-visible { scroll-margin: 100px 0 var(--bar-space, 40px); }
 /* The bar would cover most of a very short screen (a phone on its side, or a
    page zoomed right in), so there it waits at the end of the list. */
 @media (max-height: 480px) {
   .sticky-bar { position: static; }
-  /* Room to scroll it clear of a toast. */
-  html:has(.toast) .sticky-bar { margin-bottom: 84px; }
+  .att-opt input:focus-visible { scroll-margin-bottom: 40px; }
 }
-/* Elsewhere it leaves this much room for what it would cover: students reached
-   with Tab, and toasts, which would sit on the Save button. */
-@media (min-height: 481px) {
-  html:has(.sticky-bar) { --bar-space: 110px; }
-  html:has(.sticky-bar .form-error) { --bar-space: 130px; }
-  html:has(.sticky-bar) .toast-stack { bottom: calc(var(--bar-space) + env(safe-area-inset-bottom)); }
-}
-@media (min-height: 481px) and (max-width: 860px) {
-  html:has(.sticky-bar) { --bar-space: 210px; }
-  html:has(.sticky-bar .form-error) { --bar-space: 300px; }
-}
-/* The banner sticks to the top on wide screens. */
-html:has(.offline-banner) :focus-visible { scroll-margin-top: 84px; }
-/* The focused input has no size of its own, so this makes room for the whole
-   row. (scroll-padding would also move the page when a student is clicked.) */
-.att-opt input:focus-visible { scroll-margin: 100px 0 var(--bar-space, 40px); }
 .theme-toggle { width: 100%; justify-content: flex-start; }
 
 /* Attendance marking — one row per student, four equal tap targets. */
