@@ -68,7 +68,6 @@ export function InvoiceRunPreview({ run }: { run: InvoiceRun }) {
       {notMonthly.map((f) => (
         <p key={f.orgUnitId}>
           The {f.group} fee is {f.billingCycle === "QUARTERLY" ? "quarterly" : "one-time"}, and this run charges all of it.
-          {fees.length > 1 && " To leave it out this month, bill the other groups one by one."}
         </p>
       ))}
     </div>
