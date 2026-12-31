@@ -1,8 +1,43 @@
 import { Prisma, type FeePayment, type InvoiceStatus } from "@prisma/client";
 import { prisma } from "../db.js";
 import { todayIn } from "./dates.js";
+import { lineageIds } from "./orgStructure.js";
 
 type DbClient = typeof prisma | Prisma.TransactionClient;
+
+/**
+ * Which of these students are already billed for a month, as far as `unit` is
+ * concerned. Billing a group bills everyone in the groups inside it, so a
+ * student billed through a group above or inside this one counts as billed
+ * here too. Unrelated groups don't count: a student taking both JEE and NEET
+ * pays for both. One-off invoices have no period and never count.
+ */
+export async function billedStudentIds(
+  unit: { path: string },
+  period: string,
+  studentIds: string[],
+  db: DbClient = prisma
+): Promise<Set<string>> {
+  const invoices = await db.feeInvoice.findMany({
+    where: {
+      period,
+      status: { not: "CANCELLED" },
+      studentId: { in: studentIds },
+      OR: [{ orgUnitId: { in: lineageIds(unit.path) } }, { orgUnit: { path: { startsWith: unit.path } } }],
+    },
+    select: { studentId: true },
+  });
+  return new Set(invoices.map((i) => i.studentId));
+}
+
+/**
+ * Makes invoice runs for one institute take turns until the transaction ends.
+ * Two people pressing "Create" together would otherwise both see the same
+ * students as unbilled and bill them twice.
+ */
+export async function lockInvoiceRuns(instituteId: string, tx: Prisma.TransactionClient) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`invoice-run:${instituteId}`}))`;
+}
 
 /**
  * Recomputes an invoice's status from the sum of its payments vs. its amount

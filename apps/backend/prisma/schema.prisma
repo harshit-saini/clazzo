@@ -472,8 +472,9 @@ model FeeInvoice {
   dueDate   DateTime
   status    InvoiceStatus @default(PENDING)
   notes     String?
-  /// "YYYY-MM" for invoices produced by bulk generation, so re-running the
-  /// same month can skip students who already have one. Null for one-offs.
+  /// "YYYY-MM" for invoices produced by bulk generation, so billing the same
+  /// month again, from this group or one above or inside it, can skip students
+  /// who already have one. Null for one-offs.
   period    String?
   createdAt DateTime      @default(now())
 

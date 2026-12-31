@@ -250,8 +250,8 @@ interface GenerateResult {
 /**
  * Bills a whole group for a month in one go. Always previews first (dry
  * run) so the owner sees how many invoices — and how much money — before
- * anything is written; students already billed for that month are skipped,
- * so running it twice never double-bills.
+ * anything is written; students already billed for that month, through this
+ * group or one above or inside it, are skipped, so nobody is billed twice.
  */
 function GenerateInvoicesModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const formId = useId();
@@ -314,7 +314,7 @@ function GenerateInvoicesModal({ onClose, onDone }: { onClose: () => void; onDon
       >
         <p className="text-muted" style={{ marginTop: 0 }}>
           Bills every active student in a group using the group's fee structure (or the nearest parent group's). Anyone already
-          billed for the month is skipped.
+          billed for the month through this group, or a group above or inside it, is skipped.
         </p>
         <FormField label="Group" required error={fields.orgUnitId}>
           <GroupSelect

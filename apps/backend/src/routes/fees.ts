@@ -3,7 +3,9 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import {
+  billedStudentIds,
   effectiveStatusWhere,
+  lockInvoiceRuns,
   recalculateInvoiceStatus,
   remainingOf,
   withEffectiveStatus,
@@ -88,8 +90,9 @@ export default async function feeRoutes(fastify: FastifyInstance) {
 
   // Bills everyone in a group (and its sub-groups) for one month, using the
   // group's fee structure — or the nearest ancestor's. Re-running the same
-  // month only bills students who don't already have an invoice for it, so
-  // it's safe to repeat after new admissions. `dryRun` previews the result.
+  // month only bills students who aren't already billed for it by this group
+  // or one above or inside it (see billedStudentIds), so it's safe to repeat
+  // after new admissions. `dryRun` previews the result.
   fastify.post("/units/:unitId/invoices/generate", async (request, reply) => {
     const staff = asStaff(request.user);
     const { unitId } = request.params as { unitId: string };
@@ -110,39 +113,39 @@ export default async function feeRoutes(fastify: FastifyInstance) {
     const dueDate = new Date(Date.UTC(year, month - 1, dueDay));
 
     const roster = await rosterForUnit(unit);
-    const already = await prisma.feeInvoice.findMany({
-      where: {
-        orgUnitId: unitId,
-        period: body.period,
-        status: { not: "CANCELLED" },
-        studentId: { in: roster.map((s) => s.id) },
-      },
-      select: { studentId: true },
-    });
-    const alreadyIds = new Set(already.map((i) => i.studentId));
-    const toBill = roster.filter((s) => !alreadyIds.has(s.id));
-
-    const preview = {
+    const rosterIds = roster.map((s) => s.id);
+    const summarise = (created: number) => ({
       period: body.period,
       amountEach: amount.toFixed(2),
       dueDate,
       studentCount: roster.length,
-      toCreate: toBill.length,
-      skipped: roster.length - toBill.length,
-      total: (amount * toBill.length).toFixed(2),
-    };
-
-    if (body.dryRun || toBill.length === 0) return reply.send({ ...preview, created: 0 });
-
-    await prisma.feeInvoice.createMany({
-      data: toBill.map((s) => ({
-        studentId: s.id,
-        orgUnitId: unitId,
-        amount,
-        dueDate,
-        period: body.period,
-      })),
+      toCreate: created,
+      skipped: roster.length - created,
+      total: (amount * created).toFixed(2),
     });
+
+    if (body.dryRun) {
+      const billed = await billedStudentIds(unit, body.period, rosterIds);
+      return reply.send({ ...summarise(rosterIds.filter((id) => !billed.has(id)).length), created: 0 });
+    }
+
+    // Checked and written under one lock, so a run that finishes in between
+    // can't leave a student billed twice.
+    const created = await prisma.$transaction(
+      async (tx) => {
+        await lockInvoiceRuns(staff.instituteId, tx);
+        const billed = await billedStudentIds(unit, body.period, rosterIds, tx);
+        const { count } = await tx.feeInvoice.createMany({
+          data: rosterIds
+            .filter((id) => !billed.has(id))
+            .map((studentId) => ({ studentId, orgUnitId: unitId, amount, dueDate, period: body.period })),
+        });
+        return count;
+      },
+      { maxWait: 10_000, timeout: 20_000 }
+    );
+
+    if (created === 0) return reply.send({ ...summarise(0), created: 0 });
 
     await logAudit({
       actor: staff,
@@ -150,10 +153,10 @@ export default async function feeRoutes(fastify: FastifyInstance) {
       action: "invoice.generate",
       entityType: "OrgUnit",
       entityId: unitId,
-      metadata: { period: body.period, created: toBill.length, amount },
+      metadata: { period: body.period, created, amount },
     });
 
-    return reply.code(201).send({ ...preview, created: toBill.length });
+    return reply.code(201).send({ ...summarise(created), created });
   });
 
   // ── Invoices ────────────────────────────────────────────────────────
