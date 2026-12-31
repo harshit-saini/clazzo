@@ -316,6 +316,7 @@ function GenerateInvoicesModal({ onClose, onDone }: { onClose: () => void; onDon
             }}
             emptyLabel="Choose a group…"
             required
+            disabled={busy}
           />
         </FormField>
         <FormField label="Month" required error={fields.period}>
@@ -327,6 +328,7 @@ function GenerateInvoicesModal({ onClose, onDone }: { onClose: () => void; onDon
               setPeriod(e.target.value);
               setPreview(null);
             }}
+            disabled={busy}
           />
         </FormField>
         {error && <p className="form-error" role="alert">{error}</p>}

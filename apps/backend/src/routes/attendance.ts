@@ -117,7 +117,8 @@ export default async function attendanceRoutes(fastify: FastifyInstance) {
 
     const saved = await prisma.$transaction(async (tx) => {
       // Saves for a class take turns, so each one is checked against what is really there.
-      await tx.$queryRaw`SELECT "id" FROM "ClassSession" WHERE "id" = ${sessionId} FOR UPDATE`;
+      const [locked] = await tx.$queryRaw<{ status: string }[]>`SELECT "status" FROM "ClassSession" WHERE "id" = ${sessionId} FOR UPDATE`;
+      if (locked?.status === "CANCELLED") return "cancelled";
       const before = new Map(
         (await tx.attendance.findMany({ where: { classSessionId: sessionId } })).map((a) => [a.studentId, a] as const)
       );
@@ -126,7 +127,7 @@ export default async function attendanceRoutes(fastify: FastifyInstance) {
         const mark = before.get(studentId);
         return mark && replaces !== undefined && mark.markedAt.toISOString() !== replaces;
       });
-      if (unseen) return null;
+      if (unseen) return "changed";
 
       // Later than every mark before it, so `markedAt` always tells which of two is newer.
       const latest = Math.max(0, ...[...before.values()].map((a) => a.markedAt.getTime()));
@@ -145,7 +146,10 @@ export default async function attendanceRoutes(fastify: FastifyInstance) {
       const newlyAbsent = changes.filter((r) => r.status === "ABSENT").map((r) => r.studentId);
       return { newlyAbsent, marks: await tx.attendance.findMany({ where: { classSessionId: sessionId } }) };
     });
-    if (!saved) {
+    if (saved === "cancelled") {
+      return reply.code(400).send({ error: "This class was cancelled." });
+    }
+    if (saved === "changed") {
       return reply.code(409).send({ error: "Someone else has changed this class's attendance since you opened it." });
     }
 

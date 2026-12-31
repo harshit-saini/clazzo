@@ -1840,7 +1840,7 @@ function FeesTab({
           <EmptyState
             title={
               canEditStructure
-                ? "No fee structure for this group. Set the amount to bill students automatically each month."
+                ? "No fee structure for this group. Set the amount to charge when you generate invoices."
                 : "No fee structure has been set for this group."
             }
             action={
@@ -2094,7 +2094,7 @@ function GenerateInvoicesModal({
           again after new admissions.
         </p>
         <FormField label="Month" required error={periodError}>
-          <TextInput type="month" value={period} onChange={(e) => changePeriod(e.target.value)} />
+          <TextInput type="month" value={period} onChange={(e) => changePeriod(e.target.value)} disabled={busy} />
         </FormField>
         {preview && <InvoiceRunPreview run={preview} />}
         {error && (

@@ -75,11 +75,12 @@ interface Membership {
  * What a student owes and has been billed is worked out over all their groups,
  * so it makes no difference which of them is billed first. An invoice pays for
  *  - the fee it charged, wherever it is filed;
- *  - any group that was on that fee when it was made, if the group's fee has
- *    been changed since;
+ *  - any group that was on that fee when it was made, or when they joined it
+ *    later, if the group's fee has been changed since;
  *  - otherwise, one group they have joined since, in place of one they've left.
  * One that doesn't record a fee (an amount entered by hand, or an invoice from
- * before fees were recorded) pays for its group and everything inside it.
+ * before fees were recorded) counts as the fee its group was on, and also pays
+ * for everything inside that group.
  *
  * So someone taking both JEE and NEET pays for both, and someone who swaps one
  * for the other pays once. Archived groups are left out, but what was billed
@@ -175,16 +176,16 @@ export async function planInvoiceRun(
 
     const paysFor = (invoice: (typeof existing)[number], { fee, groups }: (typeof charges)[number]) => {
       const filedUnder = invoice.orgUnit!.path;
-      if (fee?.setAt && fee.setOn.id === invoice.feeOrgUnitId) return true;
+      const feeCharged = invoice.feeOrgUnitId ?? nearestStructure(filedUnder, invoice.createdAt)?.orgUnitId;
+      if (fee?.setAt && fee.setOn.id === feeCharged) return true;
       // An amount entered for this run is for anyone not billed here yet.
       if (fee && !fee.setAt && filedUnder.startsWith(unit.path)) return true;
-      return groups.some(
-        ({ path, since }) =>
-          since <= invoice.createdAt &&
-          (invoice.feeOrgUnitId
-            ? nearestStructure(path, invoice.createdAt)?.orgUnitId === invoice.feeOrgUnitId
-            : path.startsWith(filedUnder))
-      );
+      return groups.some(({ path, since }) => {
+        const joinedAfter = since > invoice.createdAt;
+        return invoice.feeOrgUnitId
+          ? nearestStructure(path, joinedAfter ? since : invoice.createdAt)?.orgUnitId === invoice.feeOrgUnitId
+          : !joinedAfter && path.startsWith(filedUnder);
+      });
     };
     const paid = new Set(charges.filter((charge) => history.some((invoice) => paysFor(invoice, charge))));
 

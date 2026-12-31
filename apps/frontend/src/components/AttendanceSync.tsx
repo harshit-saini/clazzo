@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { discardSheet, flushAttendanceQueue, useQueuedCount, useRefusedSheets, type RefusedSheet } from "../lib/attendanceQueue";
+import {
+  exceptLeft,
+  flushAttendanceQueue,
+  removeSheet,
+  useQueuedCount,
+  useRefusedSheets,
+  type RefusedSheet,
+} from "../lib/attendanceQueue";
 import { ConfirmModal } from "./ConfirmModal";
 import { useToast } from "./ToastContext";
 
@@ -22,8 +29,8 @@ export function AttendanceSync() {
 
   const send = useCallback(async () => {
     if (!userId) return;
-    const sent = await flushAttendanceQueue(userId);
-    if (sent) showToast(`Attendance saved on this device for ${sent} class${sent === 1 ? "" : "es"} has now been sent.`);
+    const { sent, left } = await flushAttendanceQueue(userId);
+    if (sent) showToast(`Attendance saved on this device for ${sent} class${sent === 1 ? "" : "es"} has now been sent${exceptLeft(left)}.`);
   }, [userId, showToast]);
 
   useEffect(() => {
@@ -55,27 +62,28 @@ export function AttendanceSync() {
 
 function RefusedNotice({ sheet }: { sheet: RefusedSheet }) {
   const [confirming, setConfirming] = useState(false);
-  const which = sheet.title ? `(${sheet.title})` : "for a class";
+  // Only sheets from the previous version have no title, and they may be someone else's.
+  const marks = sheet.title ? `Attendance you marked (${sheet.title})` : "Attendance marked on this device for a class";
   return (
     <>
       <div className="banner banner-warning" role="status" style={{ alignItems: "center", marginBottom: 16 }}>
         <span style={{ flex: "1 1 260px" }}>
-          <strong>Attendance you marked {which} couldn't be saved.</strong> {sheet.reason}
+          <strong>{marks} couldn't be saved.</strong> {sheet.reason}
         </span>
         <Link className="btn btn-secondary btn-sm" to={`/dashboard/attendance/${sheet.sessionId}`}>
           Open the class
         </Link>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirming(true)}>
-          Discard my marks
+          Discard the marks
         </button>
       </div>
       {confirming && (
         <ConfirmModal
           title="Discard these marks?"
-          body={`The marks you made ${which} will be deleted from this device. Whatever is already saved for the class stays as it is.`}
+          body={`${marks} will be deleted from this device. Whatever is already saved for the class stays as it is.`}
           confirmLabel="Discard them"
           variant="danger"
-          onConfirm={() => discardSheet(sheet.key)}
+          onConfirm={() => removeSheet(sheet.key)}
           onClose={() => setConfirming(false)}
         />
       )}

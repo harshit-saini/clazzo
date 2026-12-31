@@ -10,9 +10,10 @@ import { useToast } from "../../components/ToastContext";
 import {
   classLoaded,
   classTitle,
-  discardSheet,
+  exceptLeft,
   keepMarks,
   loadAttendance,
+  removeSheet,
   saveMarks,
   setOpenClass,
   sheetKey,
@@ -36,6 +37,11 @@ export function AttendanceMarkPage() {
   const userId = identity?.id ?? "";
   const { data, loading, error, reload } = useApiData(async () => ({ sessionId, ...(await loadAttendance(sessionId)) }), [sessionId, userId]);
   const loaded = data?.sessionId === sessionId ? data : null;
+  // It may be about someone who joined since this page loaded.
+  const refused = Boolean(useSheet(sheetKey(userId, sessionId))?.refused);
+  useEffect(() => {
+    if (refused) reload();
+  }, [refused, reload]);
   useDocumentTitle(loaded ? `Attendance — ${loaded.session.orgUnit.name}` : "Attendance");
 
   return (
@@ -73,6 +79,7 @@ function MarkSheet({ userId, sessionId, data }: { userId: string; sessionId: str
   const dirty = roster.some(({ studentId: id }) => draft[id] !== (server[id]?.status ?? "PRESENT"));
   const queued = sheet?.queued ?? false;
   const refused = sheet?.refused;
+  const conflict = refused && roster.some(({ studentId: id }) => server[id] && server[id]?.status !== draft[id]);
 
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -106,7 +113,7 @@ function MarkSheet({ userId, sessionId, data }: { userId: string; sessionId: str
     setSaveError(null);
     const result = await saveMarks(userId, sessionId, title, draft);
     if (result.state === "sent") {
-      showToast("Attendance saved.");
+      showToast(`Attendance saved${exceptLeft(result.left)}.`);
       if (open.current) navigate("/dashboard");
       return;
     }
@@ -139,7 +146,7 @@ function MarkSheet({ userId, sessionId, data }: { userId: string; sessionId: str
   }
 
   function discardDraft() {
-    discardSheet(key);
+    removeSheet(key);
     setSaveError(null);
   }
 
@@ -262,7 +269,8 @@ function MarkSheet({ userId, sessionId, data }: { userId: string; sessionId: str
                 anywhere in the roster, the end of the page usually isn't. */}
             {refused && (
               <p className="form-error" role="alert">
-                {refused} Save to use the marks shown here, or discard them to keep what's there.
+                {refused}
+                {conflict && " Save to use the marks shown here, or discard them to keep what's there."}
               </p>
             )}
             {queued && saveError && <p className="form-error" role="alert">{saveError}</p>}

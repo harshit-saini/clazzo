@@ -114,7 +114,7 @@ export default async function feeRoutes(fastify: FastifyInstance) {
         );
 
     if (!hasFee) {
-      return reply.code(400).send({ error: "Set a fee amount for this group first, or enter one for this run" });
+      return reply.code(400).send({ error: "Set a fee amount for this group first" });
     }
     if (dryRun || invoices.length === 0) return reply.send({ ...summary, created: 0 });
 

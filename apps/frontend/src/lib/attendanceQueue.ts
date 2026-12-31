@@ -59,8 +59,8 @@ export interface Sheet {
 }
 
 export type SendResult =
-  /** The server has it. */
-  | { state: "sent" }
+  /** The server has it, but for the marks of this many students who aren't in the class any more. */
+  | { state: "sent"; left: number }
   /** Nothing was waiting: another tab, or the app-wide sync, got there first. */
   | { state: "gone" }
   /** Still queued: no connection, the server is having trouble, or signed out. */
@@ -135,7 +135,9 @@ function writeSheet(key: string, sheet: Sheet | null) {
   changed();
 }
 
-export function discardSheet(key: string) {
+/** Removes a sheet that's done with, or that nobody wants. Other tabs learn from it what the server has. */
+export function removeSheet(key: string) {
+  writeSheet(key, { statuses: {}, queued: false, base: seen.get(key) ?? {} });
   writeSheet(key, null);
 }
 
@@ -161,7 +163,11 @@ function subscribe(onChange: () => void) {
 /** The sheet kept for a class, updated as it is marked, sent or refused. */
 export function useSheet(key: string) {
   const raw = useSyncExternalStore(subscribe, () => read(key));
-  return useMemo(() => parse(raw), [raw]);
+  return useMemo(() => {
+    const sheet = parse(raw);
+    // An empty one is on its way out: see `removeSheet`.
+    return sheet && Object.keys(sheet.statuses).length > 0 ? sheet : null;
+  }, [raw]);
 }
 
 function isQueued(key: string) {
@@ -219,6 +225,11 @@ function sameMarks(a: Marks = {}, b: Marks) {
   return ids.length === Object.keys(b).length && ids.every((id) => a[id] === b[id]);
 }
 
+/** Ends "Attendance saved…" when some of it had nobody to go to. */
+export function exceptLeft(left: number) {
+  return left ? `, except for ${left} student${left === 1 ? " who isn't" : "s who aren't"} in the class any more` : "";
+}
+
 /** Whether marks are no different from how the class page would start out. */
 function isUnchanged(statuses: Marks, server: ServerMarks) {
   return Object.entries(statuses).every(([id, status]) => id in server && status === (server[id]?.status ?? "PRESENT"));
@@ -236,7 +247,7 @@ export function classLoaded(userId: string, sessionId: string, { session, roster
   else if (sheet && !sheet.queued) {
     // Marks that weren't saved, but are what the class has now anyway.
     const inClass = Object.fromEntries(roster.flatMap(({ studentId: id }) => (sheet.statuses[id] ? [[id, sheet.statuses[id]]] : [])));
-    if (isUnchanged(inClass, seen.get(key) ?? {})) writeSheet(key, null);
+    if (isUnchanged(inClass, seen.get(key) ?? {})) removeSheet(key);
   }
   changed();
 }
@@ -248,8 +259,8 @@ export function keepMarks(key: string, title: string, marks: Marks) {
   const statuses = { ...sheet?.statuses, ...marks };
   // Nothing left to keep once they're back to how they were. A sheet that's
   // waiting always is: everyone present looks unchanged on an unmarked class.
-  const drop = !sheet?.queued && !sheet?.refused && isUnchanged(statuses, server);
-  writeSheet(key, drop ? null : { queued: false, base: server, ...sheet, title, statuses });
+  if (!sheet?.queued && !sheet?.refused && isUnchanged(statuses, server)) removeSheet(key);
+  else writeSheet(key, { queued: false, base: server, ...sheet, title, statuses });
 }
 
 // ── Waiting and refused ──────────────────────────────────────────────────
@@ -261,7 +272,7 @@ const saving = new Set<string>();
 /** How many sheets are waiting on this device to be sent. */
 export function useQueuedCount(userId: string | null) {
   return useSyncExternalStore(subscribe, () =>
-    userId ? sheetsOf(userId).filter(({ key, sheet }) => sheet?.queued && !saving.has(key)).length + oldSheets(userId).length : 0
+    userId ? sheetsOf(userId).filter(({ key, sheet }) => sheet?.queued && !saving.has(key)).length + oldSheetsFor(userId).length : 0
   );
 }
 
@@ -280,15 +291,20 @@ export interface RefusedSheet {
   reason: string;
 }
 
+function refusedSheets(userId: string): RefusedSheet[] {
+  const refused = sheetsOf(userId).flatMap(({ key, sessionId, sheet }) =>
+    sheet?.refused && key !== openKey ? [{ key, sessionId, title: sheet.title, reason: sheet.refused }] : []
+  );
+  const old = oldSheets().flatMap((sessionId) => {
+    const reason = cantOpen.get(sheetKey(userId, sessionId));
+    return reason ? [{ key: OLD_PREFIX + sessionId, sessionId, reason }] : [];
+  });
+  return [...refused, ...old];
+}
+
 /** Sheets the server wouldn't take, except on the class page that's already showing it. */
 export function useRefusedSheets(userId: string | null): RefusedSheet[] {
-  const json = useSyncExternalStore(subscribe, () =>
-    JSON.stringify(
-      (userId ? sheetsOf(userId) : [])
-        .filter(({ key, sheet }) => sheet?.refused && key !== openKey)
-        .map(({ key, sessionId, sheet }) => ({ key, sessionId, title: sheet?.title, reason: sheet?.refused }))
-    )
-  );
+  const json = useSyncExternalStore(subscribe, () => JSON.stringify(userId ? refusedSheets(userId) : []));
   return useMemo(() => JSON.parse(json), [json]);
 }
 
@@ -300,9 +316,11 @@ export async function saveMarks(userId: string, sessionId: string, title: string
   saving.add(key);
   try {
     const sheet = readSheet(key);
+    // What they were refused over counts as seen now, if this page shows it.
+    const shown = Object.entries(sheet?.base ?? {}).filter(([id]) => id in marks || !sheet?.refused);
     writeSheet(key, {
-      base: seen.get(key) ?? {},
       ...sheet,
+      base: sheet ? Object.fromEntries(shown) : (seen.get(key) ?? {}),
       title,
       statuses: { ...sheet?.statuses, ...marks },
       queued: true,
@@ -317,20 +335,25 @@ export async function saveMarks(userId: string, sessionId: string, title: string
 
 let flushing = false;
 
-/** Sends every sheet this person has waiting, and says how many went. */
+/** Sends every sheet this person has waiting. Says how many went, and how many students' marks couldn't. */
 export async function flushAttendanceQueue(userId: string) {
   let sent = 0;
-  if (flushing || !navigator.onLine) return sent;
+  let left = 0;
+  if (flushing || !navigator.onLine) return { sent, left };
   flushing = true;
   try {
     await adoptOldSheets(userId);
     for (const { sessionId, sheet } of sheetsOf(userId)) {
-      if (sheet?.queued && (await sendSheet(userId, sessionId)).state === "sent") sent++;
+      if (!sheet?.queued) continue;
+      const result = await sendSheet(userId, sessionId);
+      if (result.state !== "sent") continue;
+      sent += 1;
+      left += result.left;
     }
   } finally {
     flushing = false;
   }
-  return sent;
+  return { sent, left };
 }
 
 const turns = new Map<string, Promise<unknown>>();
@@ -354,6 +377,7 @@ async function deliver(userId: string, sessionId: string): Promise<SendResult> {
     return { state: "refused" };
   };
   let sent = false;
+  let left = 0;
   let beaten = false;
   let roster: RosterRow[] | undefined;
   try {
@@ -398,18 +422,28 @@ async function deliver(userId: string, sessionId: string): Promise<SendResult> {
         }
         // The previous version of the server doesn't say how the class is now.
         roster ??= (await loadAttendance(sessionId, TIMEOUT_MS)).roster;
-        noteMarks(key, serverMarks(roster));
-        // Other tabs learn it from the sheet, just before it goes.
-        updateSheet(key, { base: serverMarks(roster) });
       }
       sent = true;
-      if (sameMarks(readSheet(key)?.statuses, statuses)) writeSheet(key, null);
+      left = Object.keys(statuses).length - marked.length;
+
+      const now = serverMarks(roster);
+      noteMarks(key, now);
+      const latest = readSheet(key);
+      if (!latest || sameMarks(latest.statuses, statuses)) {
+        removeSheet(key);
+        break;
+      }
+      // The marks made meanwhile were made on top of what was just sent, but
+      // not on top of anything someone else saved at the same time.
+      const theirs = (id: string) => now[id]?.mine === false && now[id]?.markedAt !== server[id]?.markedAt;
+      updateSheet(key, { base: Object.fromEntries(Object.keys(now).map((id) => [id, theirs(id) ? (server[id] ?? null) : now[id]])) });
+      roster = undefined;
     }
   } catch (error) {
     if (!(error instanceof ApiError) || isTemporary(error)) return { state: "waiting", error };
     return refuse(error.message);
   }
-  if (sent) return { state: "sent" };
+  if (sent) return { state: "sent", left };
   // Whoever had the turn before this one may have been refused.
   return { state: readSheet(key)?.refused ? "refused" : "gone" };
 }
@@ -426,20 +460,23 @@ function isTemporary({ status }: ApiError) {
 
 // ── Sheets from the previous version ─────────────────────────────────────
 
-/** Classes with an old sheet that this person can't open, so it isn't theirs. */
-const notTheirs = new Set<string>();
+/** Why someone can't open a class with an old sheet. It's kept, as it may be someone else's. */
+const cantOpen = new Map<string, string>();
 
 /** Classes with an old sheet waiting to be sent. They don't say whose they are. */
-function oldSheets(userId: string) {
+function oldSheets() {
   return Object.keys(localStorage)
     .filter((key) => key.startsWith(OLD_PREFIX) && isQueued(key))
-    .map((key) => key.slice(OLD_PREFIX.length))
-    .filter((sessionId) => !notTheirs.has(sheetKey(userId, sessionId)));
+    .map((key) => key.slice(OLD_PREFIX.length));
+}
+
+function oldSheetsFor(userId: string) {
+  return oldSheets().filter((sessionId) => !cantOpen.has(sheetKey(userId, sessionId)));
 }
 
 /** They go to the first person to sign in who can open the class. */
 async function adoptOldSheets(userId: string) {
-  for (const sessionId of oldSheets(userId)) {
+  for (const sessionId of oldSheetsFor(userId)) {
     if (readSheet(sheetKey(userId, sessionId))) continue;
     try {
       checkSignedInAs(userId);
@@ -447,7 +484,7 @@ async function adoptOldSheets(userId: string) {
       adoptOldSheet(userId, sessionId, classTitle(session));
     } catch (error) {
       if (error instanceof ApiError && !isTemporary(error)) {
-        notTheirs.add(sheetKey(userId, sessionId));
+        cantOpen.set(sheetKey(userId, sessionId), error.message);
         changed();
       }
     }
