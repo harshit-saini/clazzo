@@ -262,6 +262,9 @@ function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceDat
           </ul>
 
           <div className="sticky-bar">
+            {/* In the bar, not below the list: the bar is on screen from
+                anywhere in the roster, the end of the page usually isn't. */}
+            {saveError && <p className="form-error" role="alert">{saveError}</p>}
             <div role="status" aria-live="polite" style={{ fontSize: 13 }}>
               {tally.map((t) => (
                 <span key={t.status} style={{ marginRight: 12 }}>
@@ -274,7 +277,6 @@ function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceDat
               {busy ? "Saving…" : queued ? "Send now" : alreadyMarked ? "Update attendance" : "Save attendance"}
             </button>
           </div>
-          {saveError && <p className="form-error" role="alert">{saveError}</p>}
         </>
       )}
     </div>

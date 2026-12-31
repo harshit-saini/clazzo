@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, apiUrl, ApiError } from "../../lib/api";
 import { useApiData } from "../../lib/useApiData";
 import { AsyncState } from "../../components/AsyncState";
+import { TabList } from "../../components/TabList";
 import { AttendanceTag, InvoiceStatusTag } from "../../components/StatusTag";
 import { EmptyState } from "../../components/EmptyState";
 import { SubjectIcon } from "../../components/SubjectIcon";
@@ -121,7 +122,7 @@ export function ChildDetailPage() {
             }
           />
 
-          <div className="tabs" role="tablist" aria-label={`${detail.student.name} sections`} onKeyDown={onTabKeyDown}>
+          <TabList label={`${detail.student.name} sections`} active={active} onKeyDown={onTabKeyDown}>
             {TAB_KEYS.map((key) => (
               <button
                 key={key}
@@ -140,7 +141,7 @@ export function ChildDetailPage() {
                 {TAB_LABELS[key]}
               </button>
             ))}
-          </div>
+          </TabList>
 
           <div role="tabpanel" id={`child-panel-${active}`} aria-labelledby={`child-tab-${active}`} tabIndex={0}>
             {active === "overview" && <OverviewTab detail={detail} />}

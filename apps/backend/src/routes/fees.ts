@@ -11,7 +11,7 @@ import {
 } from "../lib/invoices.js";
 import { asStaff } from "../auth/identity.js";
 import { logAudit } from "../lib/audit.js";
-import { findOrgUnit, lineageIds, rosterForUnit } from "../lib/orgStructure.js";
+import { effectiveFeeStructure, findOrgUnit, rosterForUnit } from "../lib/orgStructure.js";
 import { instituteToday } from "../lib/institute.js";
 import { ensurePaymentLink, PaymentUnavailableError } from "../lib/payments.js";
 import { receiptFor } from "../lib/studentView.js";
@@ -98,10 +98,7 @@ export default async function feeRoutes(fastify: FastifyInstance) {
     const unit = await findOrgUnit(unitId, staff.instituteId);
     if (!unit) return reply.code(404).send({ error: "Not found" });
 
-    const structures = await prisma.feeStructure.findMany({ where: { orgUnitId: { in: lineageIds(unit.path) } } });
-    // Nearest wins: the deepest unit in the lineage that has a structure.
-    const ordered = lineageIds(unit.path).reverse();
-    const structure = ordered.map((id) => structures.find((s) => s.orgUnitId === id)).find(Boolean);
+    const structure = await effectiveFeeStructure(unit);
 
     const amount = body.amount ?? (structure ? Number(structure.amount) : undefined);
     if (!amount) {

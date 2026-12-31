@@ -27,6 +27,21 @@ export async function findOrgUnit(id: string, instituteId: string) {
   return prisma.orgUnit.findFirst({ where: { id, instituteId } });
 }
 
+/// The fee structure that applies to a unit: its own, or the nearest
+/// ancestor's. `orgUnit` says which group it is set on.
+export async function effectiveFeeStructure(unit: Pick<OrgUnit, "path">) {
+  const lineage = lineageIds(unit.path);
+  const structures = await prisma.feeStructure.findMany({
+    where: { orgUnitId: { in: lineage } },
+    include: { orgUnit: { select: { id: true, name: true } } },
+  });
+  for (const id of lineage.reverse()) {
+    const match = structures.find((s) => s.orgUnitId === id);
+    if (match) return match;
+  }
+  return null;
+}
+
 /// Courses that apply to a unit: those attached to it, plus those attached
 /// to any ancestor (a subject on "Class 12" is taught to 12A and 12B).
 export async function coursesForUnit(unit: OrgUnit) {

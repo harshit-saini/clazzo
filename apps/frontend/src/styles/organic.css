@@ -202,7 +202,11 @@ p { margin: 0 0 var(--space-3); }
 img { display: block; max-width: 100%; }
 figure { margin: 0; }
 figcaption { font-size: 11px; margin-top: var(--space-1); color: var(--color-text-muted); }
-html, body { overflow-x: hidden; }
+/* `clip`, not `hidden`: hidden turns <body> into a scroll container, which
+   silently disables every `position: sticky` in the app (the attendance save
+   bar, the sidebar, the marketing nav). `hidden` stays as the fallback for
+   browsers without `clip`. */
+html, body { overflow-x: hidden; overflow-x: clip; }
 
 .washed { filter: saturate(0.6) contrast(0.85) brightness(1.1) opacity(0.94); }
 
@@ -548,6 +552,21 @@ a.nav-brand:not(.btn), a.nav-brand:not(.btn):hover { color: inherit; }
 .step-done .step-dot { background: var(--color-accent-2-200); color: var(--color-accent-2-800); }
 .step-sep { opacity: 0.5; }
 
+/* First-run checklist: number, text and link in one row; the link drops under
+   the text on a phone. */
+.setup-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; max-width: 640px; }
+.setup-step {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 16px;
+  padding: 18px 20px; border-radius: 20px; background: var(--color-surface); box-shadow: var(--shadow-sm);
+}
+.setup-step .step-dot { width: 28px; height: 28px; font-size: 13px; }
+.setup-step-title { font-size: 16px; font-weight: 700; margin: 0 0 2px; }
+.setup-step-body { margin: 0; font-size: 13px; color: var(--color-text-muted); }
+@media (max-width: 560px) {
+  .setup-step { grid-template-columns: auto 1fr; align-items: start; }
+  .setup-step .btn { grid-column: 2; justify-self: start; margin-top: 8px; }
+}
+
 .offline-banner {
   position: sticky; top: 0; z-index: 90; text-align: center; font-size: 13px;
   padding: calc(8px + env(safe-area-inset-top)) 16px 8px;
@@ -560,6 +579,8 @@ a.nav-brand:not(.btn), a.nav-brand:not(.btn):hover { color: inherit; }
   border: 1px solid var(--color-divider); box-shadow: var(--shadow-lg); font-size: 13.5px;
 }
 .install-card-text { flex: 1 1 200px; }
+/* Both dock to the bottom of the screen; saving matters more than installing. */
+body:has(.sticky-bar) .install-card { display: none; }
 .sticky-bar {
   position: sticky; bottom: 0; z-index: 20; margin: 24px -4px 0;
   padding: 12px 4px calc(12px + env(safe-area-inset-bottom));
@@ -567,6 +588,7 @@ a.nav-brand:not(.btn), a.nav-brand:not(.btn):hover { color: inherit; }
   background: color-mix(in srgb, var(--color-bg) 94%, transparent); border-top: 1px solid var(--color-divider);
   backdrop-filter: blur(6px);
 }
+.sticky-bar .form-error { flex-basis: 100%; margin: 0; }
 .theme-toggle { width: 100%; justify-content: flex-start; }
 
 /* Attendance marking — one row per student, four equal tap targets. */
@@ -995,6 +1017,7 @@ body {
 .stat-card {
   border-radius: 22px; padding: 18px 20px; display: grid; gap: 6px; align-content: start;
   background: var(--pastel-lavender); color: var(--pastel-lavender-ink); min-height: 108px;
+  container-type: inline-size;
 }
 .stat-grid > .stat-card:nth-child(6n+2) { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
 .stat-grid > .stat-card:nth-child(6n+3) { background: var(--pastel-lemon); color: var(--pastel-lemon-ink); }
@@ -1003,6 +1026,13 @@ body {
 .stat-grid > .stat-card:nth-child(6n+6) { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
 .stat-label { font-size: 12.5px; font-weight: 600; opacity: 0.85; }
 .stat-value { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; color: var(--color-text); }
+/* Shrinks a long figure (₹12,80,600) to the width of its own tile instead of
+   letting it run over the edge. --stat-digits is the figure's length in
+   digit-widths, set by StatCard; one digit is about 0.66em at most. */
+@supports (width: 1cqi) {
+  .stat-value { font-size: min(var(--stat-size, 30px), calc(100cqi / (var(--stat-digits, 1) * 0.66))); }
+}
+.stat-note { font-size: 12px; opacity: 0.85; }
 .stat-bad .stat-value { color: var(--color-danger); }
 .stat-good .stat-value { color: var(--color-accent-2-700); }
 [data-theme="dark"] .stat-good .stat-value { color: var(--color-accent-2-600); }
@@ -1071,7 +1101,7 @@ body {
   .lesson-meta { width: 100%; justify-content: flex-start; gap: 6px; }
   .lesson-meta .btn { margin-left: auto; }
   .stat-card { min-height: 92px; padding: 14px 16px; }
-  .stat-value { font-size: 24px; }
+  .stat-card { --stat-size: 24px; }
 }
 
 /* Round icon button (e.g. the black ▶ on a hero card) */
@@ -1081,6 +1111,11 @@ body {
 .app-shell-sidebar { background: color-mix(in srgb, var(--color-surface) 88%, transparent) !important; backdrop-filter: blur(12px); border-right: 1px solid var(--color-divider) !important; }
 .app-topbar-avatar { display: none; }
 .bottom-nav { display: none; }
+/* Desktop: the sidebar stays put while the page scrolls, and scrolls on its
+   own when the window is too short for it. */
+@media (min-width: 861px) {
+  .app-shell-sidebar { position: sticky; top: 0; align-self: flex-start; height: 100vh; height: 100dvh; overflow-y: auto; }
+}
 @media (max-width: 860px) {
   .app-topbar-avatar {
     display: inline-grid; position: fixed; z-index: 60; border-radius: 50%; box-shadow: var(--shadow-md);
@@ -1104,6 +1139,8 @@ body {
   .bottom-nav-item .bottom-nav-label { display: none; }
   a.bottom-nav-item.active:not(.btn), a.bottom-nav-item.active:not(.btn):hover { background: var(--color-ink); color: var(--color-on-ink); padding: 0 18px; }
   .bottom-nav-item.active .bottom-nav-label { display: inline; }
+  /* Stuck to the top it would cover the menu and profile buttons. */
+  .offline-banner { position: static; }
   /* Room for the floating bar so it never covers the end of the page. */
   .app-shell-main { padding-bottom: calc(104px + env(safe-area-inset-bottom)) !important; }
   .sticky-bar { bottom: calc(76px + env(safe-area-inset-bottom)); border-radius: 22px; border: 1px solid var(--color-divider); margin-inline: 0; padding-inline: 14px; box-shadow: var(--shadow-md); }

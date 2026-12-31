@@ -14,6 +14,7 @@ import { GroupSelect } from "../../components/GroupSelect";
 import { Modal } from "../../components/Modal";
 import { PageHeader, SectionHeader } from "../../components/PageHeader";
 import { StatCard } from "../../components/StatCard";
+import { TabList } from "../../components/TabList";
 import { AttendanceTag, InvoiceStatusTag } from "../../components/StatusTag";
 import { useToast } from "../../components/ToastContext";
 
@@ -52,7 +53,10 @@ interface UnitDetail {
   children: { id: string; name: string; level: { name: string } | null }[];
   courses: CourseRow[];
   roster: RosterStudent[];
+  /** Set on this group itself. */
   feeStructure: FeeStructure | null;
+  /** What applies when the group has none of its own: the nearest parent's. */
+  inheritedFeeStructure?: (FeeStructure & { orgUnit: { id: string; name: string } }) | null;
 }
 
 interface ScheduleSlot {
@@ -264,7 +268,7 @@ export function UnitDetailPage() {
               subtitle={`${unit.level?.name ?? "Group"} · ${plural(unit.roster.length, "student")}`}
             />
 
-            <div className="tabs" role="tablist" aria-label={`${unit.name} sections`} onKeyDown={onTabKeyDown}>
+            <TabList label={`${unit.name} sections`} active={active} onKeyDown={onTabKeyDown}>
               {tabs.map((key) => (
                 <button
                   key={key}
@@ -283,7 +287,7 @@ export function UnitDetailPage() {
                   {TAB_LABELS[key]}
                 </button>
               ))}
-            </div>
+            </TabList>
 
             <div role="tabpanel" id={`unit-panel-${active}`} aria-labelledby={`unit-tab-${active}`} tabIndex={0}>
               {active === "overview" && (
@@ -329,12 +333,13 @@ function OverviewTab({
   canSeeFees: boolean;
   goTo: (tab: TabKey) => void;
 }) {
+  const fee = unit.feeStructure ?? unit.inheritedFeeStructure;
   const steps: { text: string; tab: TabKey; action: string }[] = [];
   if (isOwner) {
     if (unit.roster.length === 0) steps.push({ text: "No students are in this group yet.", tab: "students", action: "Enrol students" });
     if (unit.courses.length === 0) steps.push({ text: "No subjects have been added.", tab: "timetable", action: "Add a subject" });
     else if (slots && slots.length === 0) steps.push({ text: "There is no weekly timetable.", tab: "timetable", action: "Set up the timetable" });
-    if (canSeeFees && !unit.feeStructure) steps.push({ text: "No fee structure is set.", tab: "fees", action: "Set the fees" });
+    if (canSeeFees && !fee) steps.push({ text: "No fee structure is set.", tab: "fees", action: "Set the fees" });
   }
   const emptyForOthers = !isOwner && (unit.roster.length === 0 || unit.courses.length === 0);
 
@@ -348,11 +353,8 @@ function OverviewTab({
           <StatCard
             label="Fee structure"
             accent="accent-2"
-            value={
-              unit.feeStructure
-                ? `${rupees(unit.feeStructure.amount)} ${CYCLE_LABELS[unit.feeStructure.billingCycle].toLowerCase()}`
-                : "Not set"
-            }
+            value={fee ? `${rupees(fee.amount)} ${CYCLE_LABELS[fee.billingCycle].toLowerCase()}` : "Not set"}
+            note={!unit.feeStructure && unit.inheritedFeeStructure ? `From ${unit.inheritedFeeStructure.orgUnit.name}` : undefined}
           />
         )}
       </div>
@@ -1805,7 +1807,8 @@ function FeesTab({
   const showToast = useToast();
   const [editOpen, setEditOpen] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
-  const structure = unit.feeStructure;
+  const inherited = unit.feeStructure ? null : (unit.inheritedFeeStructure ?? null);
+  const structure = unit.feeStructure ?? inherited;
 
   const invoices = useApiData<InvoiceList>(() => api.get<InvoiceList>(`/api/invoices?orgUnitId=${unit.id}&take=50`), [unit.id]);
 
@@ -1817,13 +1820,19 @@ function FeesTab({
           actions={
             canEditStructure && (
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditOpen(true)}>
-                {structure ? "Edit fee structure" : "Set fee structure"}
+                {inherited ? "Set a different fee" : structure ? "Edit fee structure" : "Set fee structure"}
               </button>
             )
           }
         />
         {structure ? (
           <div className="card card-md">
+            {inherited && (
+              <p style={{ margin: 0 }}>
+                {unit.name} uses the fee set on{" "}
+                <Link to={`/dashboard/structure/${inherited.orgUnit.id}?tab=fees`}>{inherited.orgUnit.name}</Link>.
+              </p>
+            )}
             <dl className="sd-dl">
               <dt>Amount</dt>
               <dd>{rupees(structure.amount)}</dd>
@@ -1841,7 +1850,7 @@ function FeesTab({
           <EmptyState
             title={
               canEditStructure
-                ? "No fee structure for this group. Set the amount to bill students automatically each month. A parent group's structure also applies here."
+                ? "No fee structure for this group. Set the amount to bill students automatically each month."
                 : "No fee structure has been set for this group."
             }
             action={
@@ -1932,7 +1941,10 @@ function FeesTab({
 }
 
 function FeeStructureModal({ unit, onClose, onSaved }: { unit: UnitDetail; onClose: () => void; onSaved: () => void }) {
-  const structure = unit.feeStructure;
+  // A group on its parent's fee starts from those values, so changing only
+  // the amount doesn't silently reset the frequency or due day.
+  const inherited = unit.feeStructure ? null : (unit.inheritedFeeStructure ?? null);
+  const structure = unit.feeStructure ?? inherited;
   const [amount, setAmount] = useState(structure ? String(Number(structure.amount)) : "");
   const [billingCycle, setBillingCycle] = useState<string>(structure?.billingCycle ?? "MONTHLY");
   const [dueDay, setDueDay] = useState(structure?.dueDayOfMonth != null ? String(structure.dueDayOfMonth) : "");
@@ -1968,7 +1980,7 @@ function FeeStructureModal({ unit, onClose, onSaved }: { unit: UnitDetail; onClo
 
   return (
     <Modal
-      title={structure ? "Edit fee structure" : "Set fee structure"}
+      title={inherited ? `Set a different fee for ${unit.name}` : structure ? "Edit fee structure" : "Set fee structure"}
       onClose={onClose}
       busy={busy}
       actions={
@@ -1978,6 +1990,11 @@ function FeeStructureModal({ unit, onClose, onSaved }: { unit: UnitDetail; onClo
       }
     >
       <form id="fee-structure-form" onSubmit={submit}>
+        {inherited && (
+          <p className="text-muted" style={{ marginTop: 0 }}>
+            This replaces the fee from {inherited.orgUnit.name} for {unit.name} and any groups inside it without their own fee.
+          </p>
+        )}
         <FormField label="Amount (₹)" required error={fields.amount}>
           <TextInput type="number" min="0" step="0.01" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </FormField>
