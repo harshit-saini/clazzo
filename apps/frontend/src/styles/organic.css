@@ -970,7 +970,9 @@ a.mk-footer-link:not(.btn):hover { color: var(--color-link-hover); text-decorati
 .ud-fieldset > legend { font-size: 12px; color: var(--color-text-muted); padding: 0; margin-bottom: 5px; }
 .ud-days { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .ud-days .ud-check { min-height: 40px; padding: 4px 0; align-items: center; }
-.ud-preview { display: grid; gap: 4px; padding: 12px 16px; border-radius: var(--radius-md); background: var(--color-surface); font-size: 14px; }
+.invoice-run { display: grid; gap: 6px; margin-top: 14px; }
+.invoice-run p { margin: 0; }
+.invoice-run ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
 
 /* ══ Global search palette ══════════════════════════════════════════════ */
 .search-backdrop { align-items: flex-start; padding-top: 12vh; }

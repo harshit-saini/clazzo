@@ -3,17 +3,16 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import {
-  billedStudentIds,
   effectiveStatusWhere,
-  lockInvoiceRuns,
   recalculateInvoiceStatus,
   remainingOf,
   withEffectiveStatus,
   isPastDue,
 } from "../lib/invoices.js";
+import { lockInvoiceRuns, planInvoiceRun } from "../lib/invoiceRuns.js";
 import { asStaff } from "../auth/identity.js";
 import { logAudit } from "../lib/audit.js";
-import { effectiveFeeStructure, findOrgUnit, rosterForUnit } from "../lib/orgStructure.js";
+import { findOrgUnit } from "../lib/orgStructure.js";
 import { instituteToday } from "../lib/institute.js";
 import { ensurePaymentLink, PaymentUnavailableError } from "../lib/payments.js";
 import { receiptFor } from "../lib/studentView.js";
@@ -47,9 +46,9 @@ const recordPaymentSchema = z.object({
 const generateSchema = z.object({
   /** "YYYY-MM" — which month these invoices are for. */
   period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Expected YYYY-MM"),
-  /** Overrides the fee structure's amount for this run. */
+  /** Charges everyone in this run this amount, whatever their group's fee. */
   amount: z.coerce.number().positive().optional(),
-  /** Overrides the fee structure's due day (1–28) for this run. */
+  /** Overrides every fee's due day (1–28) for this run. */
   dueDayOfMonth: z.number().int().min(1).max(28).optional(),
   /** Preview only: report what would happen and write nothing. */
   dryRun: z.boolean().default(false),
@@ -88,64 +87,36 @@ export default async function feeRoutes(fastify: FastifyInstance) {
     return structure ?? reply.code(404).send({ error: "No fee structure set for this group" });
   });
 
-  // Bills everyone in a group (and its sub-groups) for one month, using the
-  // group's fee structure — or the nearest ancestor's. Re-running the same
-  // month only bills students who aren't already billed for it by this group
-  // or one above or inside it (see billedStudentIds), so it's safe to repeat
+  // Bills everyone in a group (and its sub-groups) for one month, each at
+  // their own group's fee or the nearest ancestor's. Students already billed
+  // for the month are left out (see planInvoiceRun), so it's safe to repeat
   // after new admissions. `dryRun` previews the result.
   fastify.post("/units/:unitId/invoices/generate", async (request, reply) => {
     const staff = asStaff(request.user);
     const { unitId } = request.params as { unitId: string };
-    const body = generateSchema.parse(request.body);
+    const { dryRun, ...options } = generateSchema.parse(request.body);
 
     const unit = await findOrgUnit(unitId, staff.instituteId);
     if (!unit) return reply.code(404).send({ error: "Not found" });
 
-    const structure = await effectiveFeeStructure(unit);
-
-    const amount = body.amount ?? (structure ? Number(structure.amount) : undefined);
-    if (!amount) {
-      return reply.code(400).send({ error: "Set a fee amount for this group first, or enter one for this run" });
-    }
-
-    const [year, month] = body.period.split("-").map(Number);
-    const dueDay = body.dueDayOfMonth ?? structure?.dueDayOfMonth ?? 5;
-    const dueDate = new Date(Date.UTC(year, month - 1, dueDay));
-
-    const roster = await rosterForUnit(unit);
-    const rosterIds = roster.map((s) => s.id);
-    const summarise = (created: number) => ({
-      period: body.period,
-      amountEach: amount.toFixed(2),
-      dueDate,
-      studentCount: roster.length,
-      toCreate: created,
-      skipped: roster.length - created,
-      total: (amount * created).toFixed(2),
-    });
-
-    if (body.dryRun) {
-      const billed = await billedStudentIds(unit, body.period, rosterIds);
-      return reply.send({ ...summarise(rosterIds.filter((id) => !billed.has(id)).length), created: 0 });
-    }
-
     // Checked and written under one lock, so a run that finishes in between
     // can't leave a student billed twice.
-    const created = await prisma.$transaction(
-      async (tx) => {
-        await lockInvoiceRuns(staff.instituteId, tx);
-        const billed = await billedStudentIds(unit, body.period, rosterIds, tx);
-        const { count } = await tx.feeInvoice.createMany({
-          data: rosterIds
-            .filter((id) => !billed.has(id))
-            .map((studentId) => ({ studentId, orgUnitId: unitId, amount, dueDate, period: body.period })),
-        });
-        return count;
-      },
-      { maxWait: 10_000, timeout: 20_000 }
-    );
+    const { hasFee, invoices, summary } = dryRun
+      ? await planInvoiceRun(unit, options)
+      : await prisma.$transaction(
+          async (tx) => {
+            await lockInvoiceRuns(staff.instituteId, tx);
+            const plan = await planInvoiceRun(unit, options, tx);
+            if (plan.invoices.length > 0) await tx.feeInvoice.createMany({ data: plan.invoices });
+            return plan;
+          },
+          { maxWait: 10_000, timeout: 20_000 }
+        );
 
-    if (created === 0) return reply.send({ ...summarise(0), created: 0 });
+    if (!hasFee) {
+      return reply.code(400).send({ error: "Set a fee amount for this group first, or enter one for this run" });
+    }
+    if (dryRun || invoices.length === 0) return reply.send({ ...summary, created: 0 });
 
     await logAudit({
       actor: staff,
@@ -153,10 +124,15 @@ export default async function feeRoutes(fastify: FastifyInstance) {
       action: "invoice.generate",
       entityType: "OrgUnit",
       entityId: unitId,
-      metadata: { period: body.period, created, amount },
+      metadata: {
+        period: summary.period,
+        created: invoices.length,
+        total: summary.total,
+        fees: summary.fees.map(({ group, amount, count }) => ({ group, amount, count })),
+      },
     });
 
-    return reply.code(201).send({ ...summarise(created), created });
+    return reply.code(201).send({ ...summary, created: invoices.length });
   });
 
   // ── Invoices ────────────────────────────────────────────────────────

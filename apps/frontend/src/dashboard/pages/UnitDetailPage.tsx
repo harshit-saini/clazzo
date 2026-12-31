@@ -11,6 +11,7 @@ import { DataTable } from "../../components/DataTable";
 import { EmptyState } from "../../components/EmptyState";
 import { FormField, Select, TextInput } from "../../components/FormField";
 import { GroupSelect } from "../../components/GroupSelect";
+import { InvoiceRunPreview, type InvoiceRun } from "../../components/InvoiceRunPreview";
 import { Modal } from "../../components/Modal";
 import { PageHeader, SectionHeader } from "../../components/PageHeader";
 import { StatCard } from "../../components/StatCard";
@@ -100,17 +101,6 @@ interface InvoiceList {
   items: Invoice[];
   total: number;
   summary: { outstanding: string; overdue: string; overdueCount: number };
-}
-
-interface InvoicePreview {
-  period: string;
-  amountEach: string;
-  dueDate: string;
-  studentCount: number;
-  toCreate: number;
-  skipped: number;
-  total: string;
-  created: number;
 }
 
 interface StaffMember {
@@ -1894,7 +1884,7 @@ function FeesTab({
                 caption={`Invoices for ${unit.name}`}
                 rows={res.items}
                 rowKey={(i) => i.id}
-                emptyMessage="No invoices for this group yet. Use “Generate invoices” to bill a month for everyone in it."
+                emptyMessage="No invoices for this group yet. Use “Generate invoices” to bill a month for everyone in it. Students billed from a group above this one are listed there."
                 columns={[
                   { header: "Student", primary: true, render: (i) => <Link to={`/dashboard/students/${i.student.id}`}>{i.student.name}</Link> },
                   { header: "Due", render: (i) => formatDate(i.dueDate) },
@@ -1954,6 +1944,7 @@ function FeeStructureModal({ unit, onClose, onSaved }: { unit: UnitDetail; onClo
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    setError(null);
     const problems: Record<string, string> = {};
     if (!(Number(amount) > 0)) problems.amount = "Enter an amount greater than 0.";
     if (dueDay !== "" && !(Number.isInteger(Number(dueDay)) && Number(dueDay) >= 1 && Number(dueDay) <= 28)) {
@@ -1962,14 +1953,22 @@ function FeeStructureModal({ unit, onClose, onSaved }: { unit: UnitDetail; onClo
     setFields(problems);
     if (Object.keys(problems).length > 0) return;
 
+    const dueDayOfMonth = dueDay === "" ? null : Number(dueDay);
+    // Saving an exact copy would cut the group off from later changes to its
+    // parent's fee, with no way back.
+    if (
+      inherited &&
+      Number(amount) === Number(inherited.amount) &&
+      billingCycle === inherited.billingCycle &&
+      dueDayOfMonth === inherited.dueDayOfMonth
+    ) {
+      setError(`This is the same as the fee from ${inherited.orgUnit.name}. Change something to set a different fee, or close this to keep using it.`);
+      return;
+    }
+
     setBusy(true);
-    setError(null);
     try {
-      await api.put(`/api/units/${unit.id}/fee-structure`, {
-        amount: Number(amount),
-        billingCycle,
-        dueDayOfMonth: dueDay === "" ? null : Number(dueDay),
-      });
+      await api.put(`/api/units/${unit.id}/fee-structure`, { amount: Number(amount), billingCycle, dueDayOfMonth });
       onSaved();
     } catch (err) {
       if (err instanceof ApiError) setFields(fieldErrors(err.issues));
@@ -2031,7 +2030,7 @@ function GenerateInvoicesModal({
   onGenerated: (created: number, period: string) => void;
 }) {
   const [period, setPeriod] = useState(isoDay(0).slice(0, 7));
-  const [preview, setPreview] = useState<InvoicePreview | null>(null);
+  const [preview, setPreview] = useState<InvoiceRun | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [periodError, setPeriodError] = useState<string | undefined>();
@@ -2042,7 +2041,7 @@ function GenerateInvoicesModal({
     setError(null);
   }
 
-  async function run(dryRun: boolean): Promise<InvoicePreview | null> {
+  async function run(dryRun: boolean): Promise<InvoiceRun | null> {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
       setPeriodError("Choose the month to bill.");
       return null;
@@ -2051,7 +2050,7 @@ function GenerateInvoicesModal({
     setBusy(true);
     setError(null);
     try {
-      return await api.post<InvoicePreview>(`/api/units/${unit.id}/invoices/generate`, { period, dryRun });
+      return await api.post<InvoiceRun>(`/api/units/${unit.id}/invoices/generate`, { period, dryRun });
     } catch (err) {
       setError(errorMessage(err, "Could not prepare the invoices. Please try again."));
       return null;
@@ -2090,32 +2089,14 @@ function GenerateInvoicesModal({
     >
       <form id="generate-invoices-form" onSubmit={submit}>
         <p className="sd-help" style={{ marginTop: 0, marginBottom: 14 }}>
-          Bills everyone in {unit.name} (and the groups inside it) for one month, using the group&rsquo;s fee structure. Students already billed for
-          that month, through this group or one above or inside it, are skipped, so it is safe to run again after new admissions.
+          Bills everyone in {unit.name} and the groups inside it for one month. Each student is charged their own group&rsquo;s fee, or the nearest
+          parent group&rsquo;s if it has none. Students already billed for that month through these groups, or one above them, are skipped, so it is
+          safe to run again after new admissions.
         </p>
         <FormField label="Month" required error={periodError}>
           <TextInput type="month" value={period} onChange={(e) => changePeriod(e.target.value)} />
         </FormField>
-        {preview && (
-          <div className="ud-preview" role="status">
-            {preview.toCreate > 0 ? (
-              <>
-                <strong>
-                  {plural(preview.toCreate, "invoice")} will be created for {preview.period}
-                </strong>
-                <span>
-                  {rupees(preview.amountEach)} each, {rupees(preview.total)} in total, due {formatDate(preview.dueDate)}.
-                </span>
-              </>
-            ) : (
-              <strong>Nothing to create for {preview.period}.</strong>
-            )}
-            <span className="text-muted">
-              {plural(preview.studentCount, "student")} in the group
-              {preview.skipped > 0 ? `, ${preview.skipped} already invoiced and skipped` : ""}.
-            </span>
-          </div>
-        )}
+        {preview && <InvoiceRunPreview run={preview} />}
         {error && (
           <p className="form-error" role="alert">
             {error}
