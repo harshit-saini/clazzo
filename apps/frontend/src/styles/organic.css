@@ -595,8 +595,8 @@ body:has(.sticky-bar) .install-card { display: none; }
 html:has(.sticky-bar) .toast-stack { top: calc(20px + env(safe-area-inset-top)); bottom: auto; }
 /* The banner sticks to the top on wide screens. */
 html:has(.offline-banner) :focus-visible { scroll-margin-top: 84px; }
-/* The focused input has no size of its own, so this makes room for the whole
-   row, clear of the bar: `--bar-space` is measured by the page. (scroll-padding
+/* Keeps the student's name in view above a focused option, and the option
+   clear of the bar: `--bar-space` is measured by the page. (scroll-padding
    would also move the page when a student is clicked.) */
 .att-opt input:focus-visible { scroll-margin: 100px 0 var(--bar-space, 40px); }
 /* The bar would cover most of a very short screen (a phone on its side, or a
@@ -618,7 +618,7 @@ html:has(.offline-banner) :focus-visible { scroll-margin-top: 84px; }
   transition: background-color 0.12s ease, color 0.12s ease;
 }
 .att-opt { position: relative; }
-.att-opt input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
+.att-opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
 .att-opt:hover { background: color-mix(in srgb, var(--color-text) 7%, var(--color-bg)); }
 /* Each status gets its own colour so a marked roster scans at a glance:
    present = mint, absent = pink, late = lemon, excused = lavender. */

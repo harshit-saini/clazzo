@@ -1,26 +1,29 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { flushAttendanceQueue, useQueuedCount } from "../lib/attendanceQueue";
+import { discardSheet, flushAttendanceQueue, useQueuedCount, useRefusedSheets, type RefusedSheet } from "../lib/attendanceQueue";
+import { ConfirmModal } from "./ConfirmModal";
 import { useToast } from "./ToastContext";
 
 /** How often waiting sheets are tried again, in case it's the server that's down and not the connection. */
 const RETRY_MS = 20_000;
 
-/** Mounted once for staff: sends attendance waiting on this device as soon as the server can be reached. */
+/**
+ * Mounted once for staff: sends attendance waiting on this device as soon as
+ * the server can be reached, and says so for as long as any of it can't be sent.
+ */
 export function AttendanceSync() {
   const { identity } = useAuth();
   const showToast = useToast();
   const userId = identity?.kind === "STAFF" ? identity.id : null;
   const waiting = useQueuedCount(userId);
+  const refused = useRefusedSheets(userId);
   const anyWaiting = waiting > 0;
 
   const send = useCallback(async () => {
     if (!userId) return;
-    const { sent, refused } = await flushAttendanceQueue(userId);
-    if (sent.length) showToast(`Attendance saved on this device for ${sent.length} class${sent.length === 1 ? "" : "es"} has now been sent.`);
-    // The class's own page says why.
-    const elsewhere = refused.filter((sessionId) => !window.location.pathname.endsWith(`/${sessionId}`)).length;
-    if (elsewhere) showToast(`${elsewhere} attendance sheet${elsewhere === 1 ? "" : "s"} couldn't be sent — open the class to check it.`, "error");
+    const sent = await flushAttendanceQueue(userId);
+    if (sent) showToast(`Attendance saved on this device for ${sent} class${sent === 1 ? "" : "es"} has now been sent.`);
   }, [userId, showToast]);
 
   useEffect(() => {
@@ -36,10 +39,46 @@ export function AttendanceSync() {
     return () => window.clearInterval(timer);
   }, [anyWaiting, send]);
 
-  if (!anyWaiting) return null;
   return (
-    <div className="offline-banner sync-banner" role="status">
-      {waiting} attendance sheet{waiting === 1 ? " is" : "s are"} saved on this device and will be sent when you're online.
-    </div>
+    <>
+      {anyWaiting && (
+        <div className="offline-banner sync-banner" role="status">
+          {waiting} attendance sheet{waiting === 1 ? " is" : "s are"} saved on this device and will be sent when you're online.
+        </div>
+      )}
+      {refused.map((sheet) => (
+        <RefusedNotice key={sheet.key} sheet={sheet} />
+      ))}
+    </>
+  );
+}
+
+function RefusedNotice({ sheet }: { sheet: RefusedSheet }) {
+  const [confirming, setConfirming] = useState(false);
+  const which = sheet.title ? `(${sheet.title})` : "for a class";
+  return (
+    <>
+      <div className="banner banner-warning" role="status" style={{ alignItems: "center", marginBottom: 16 }}>
+        <span style={{ flex: "1 1 260px" }}>
+          <strong>Attendance you marked {which} couldn't be saved.</strong> {sheet.reason}
+        </span>
+        <Link className="btn btn-secondary btn-sm" to={`/dashboard/attendance/${sheet.sessionId}`}>
+          Open the class
+        </Link>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirming(true)}>
+          Discard my marks
+        </button>
+      </div>
+      {confirming && (
+        <ConfirmModal
+          title="Discard these marks?"
+          body={`The marks you made ${which} will be deleted from this device. Whatever is already saved for the class stays as it is.`}
+          confirmLabel="Discard them"
+          variant="danger"
+          onConfirm={() => discardSheet(sheet.key)}
+          onClose={() => setConfirming(false)}
+        />
+      )}
+    </>
   );
 }

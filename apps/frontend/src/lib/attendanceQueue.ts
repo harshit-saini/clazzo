@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { api, ApiError, tokenUserId } from "./api";
+import { formatDate, formatTimeRange } from "./format";
 
 /**
  * Attendance is kept on this device as it is marked, and sent from here.
@@ -12,10 +13,40 @@ import { api, ApiError, tokenUserId } from "./api";
 
 export type Status = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED";
 export type Marks = Record<string, Status>;
+
+/** A mark the server has. */
+export interface SavedMark {
+  status: Status;
+  /** When it was made, which also tells it apart from the marks before and after it. */
+  markedAt: string;
+  /** Made by whoever is signed in. */
+  mine: boolean;
+}
 /** Null for a student nobody has marked. */
-export type ServerMarks = Record<string, Status | null>;
+export type ServerMarks = Record<string, SavedMark | null>;
+
+export interface RosterRow {
+  studentId: string;
+  studentName: string;
+  status: Status | null;
+  markedAt: string | null;
+  mine: boolean;
+}
+
+export interface AttendanceReply {
+  session: {
+    date: string;
+    startTime: string;
+    endTime: string;
+    orgUnit: { id: string; name: string };
+    course: { id: string; name: string } | null;
+  };
+  roster: RosterRow[];
+}
 
 export interface Sheet {
+  /** Which class it's for, in words. */
+  title?: string;
   statuses: Marks;
   /** Save was pressed, and as far as we know the server doesn't have it yet. */
   queued: boolean;
@@ -44,8 +75,7 @@ const EVENT = "clazzo:attendance-queue";
 /** A request that hangs would hold up every other try for its class. */
 const TIMEOUT_MS = 30_000;
 
-const ALREADY_SAVED =
-  "Different marks are already saved for this class. Save to use yours instead, or discard them to keep what's there.";
+const ALREADY_SAVED = "Different marks are already saved for this class.";
 const NOBODY_LEFT = "None of the students you marked are in this class any more.";
 
 /** Sheets belong to whoever marked them, so nobody else's sign-in sends or shows them. */
@@ -55,8 +85,12 @@ export function sheetKey(userId: string, sessionId: string) {
 
 const pathFor = (sessionId: string) => `/api/sessions/${sessionId}/attendance`;
 
-interface RosterReply {
-  roster: { studentId: string; status: Status | null }[];
+export function loadAttendance(sessionId: string, timeoutMs?: number) {
+  return api.get<AttendanceReply>(pathFor(sessionId), { timeoutMs });
+}
+
+export function classTitle({ course, orgUnit, date, startTime, endTime }: AttendanceReply["session"]) {
+  return `${course?.name ?? "Whole group"} · ${orgUnit.name} · ${formatDate(date)} · ${formatTimeRange(startTime, endTime)}`;
 }
 
 // ── Storage ──────────────────────────────────────────────────────────────
@@ -85,9 +119,10 @@ function readSheet(key: string) {
 }
 
 /** Stores a sheet, or removes it when there's nothing left to keep. */
-export function writeSheet(key: string, sheet: Sheet | null) {
+function writeSheet(key: string, sheet: Sheet | null) {
   overflow.delete(key);
   if (sheet) {
+    noteMarks(key, sheet.base);
     try {
       localStorage.setItem(key, JSON.stringify(sheet));
     } catch {
@@ -97,13 +132,21 @@ export function writeSheet(key: string, sheet: Sheet | null) {
   } else {
     localStorage.removeItem(key);
   }
-  window.dispatchEvent(new Event(EVENT));
+  changed();
+}
+
+export function discardSheet(key: string) {
+  writeSheet(key, null);
 }
 
 /** Changes a stored sheet without losing marks made in the meantime. */
 function updateSheet(key: string, changes: Partial<Sheet>) {
   const sheet = readSheet(key);
   if (sheet) writeSheet(key, { ...sheet, ...changes });
+}
+
+function changed() {
+  window.dispatchEvent(new Event(EVENT));
 }
 
 function subscribe(onChange: () => void) {
@@ -121,38 +164,95 @@ export function useSheet(key: string) {
   return useMemo(() => parse(raw), [raw]);
 }
 
-export function isQueued(key: string) {
+function isQueued(key: string) {
   return readSheet(key)?.queued ?? false;
 }
 
-function queuedSessions(userId: string) {
+function sheetsOf(userId: string) {
   const prefix = sheetKey(userId, "");
   return [...new Set([...Object.keys(localStorage), ...overflow.keys()])]
-    .filter((key) => key.startsWith(prefix) && isQueued(key))
-    .map((key) => key.slice(prefix.length));
+    .filter((key) => key.startsWith(prefix))
+    .map((key) => ({ key, sessionId: key.slice(prefix.length), sheet: readSheet(key) }));
 }
 
-export function sameMarks(a: ServerMarks, b: ServerMarks) {
+// ── What the server has ──────────────────────────────────────────────────
+
+/**
+ * The newest mark this tab knows of for each student. They come from loading a
+ * class and from sending one, here or in another tab, and can arrive in any
+ * order.
+ */
+const seen = new Map<string, ServerMarks>();
+
+function newest(a: SavedMark | null | undefined, b: SavedMark | null | undefined) {
+  return (b?.markedAt ?? "") > (a?.markedAt ?? "") ? (b ?? null) : (a ?? null);
+}
+
+function noteMarks(key: string, marks: ServerMarks) {
+  const known = seen.get(key) ?? {};
+  const news = Object.entries(marks).filter(([id, mark]) => !(id in known) || newest(known[id], mark) !== known[id]);
+  if (news.length) seen.set(key, { ...known, ...Object.fromEntries(news) });
+}
+
+// Before any `subscribe`, so that it has run by the time they look.
+window.addEventListener("storage", (e) => {
+  if (e.key?.startsWith(PREFIX)) noteMarks(e.key, parse(e.newValue)?.base ?? {});
+});
+
+function serverMarks(roster: RosterRow[]): ServerMarks {
+  return Object.fromEntries(
+    roster.map(({ studentId, status, markedAt, mine }) => [studentId, status && markedAt ? { status, markedAt, mine } : null])
+  );
+}
+
+/** What the server has for everyone on a roster, which may have been loaded a while ago. */
+export function useServerMarks(key: string, roster: RosterRow[]): ServerMarks {
+  const known = useSyncExternalStore(subscribe, () => seen.get(key));
+  return useMemo(() => {
+    const loaded = serverMarks(roster);
+    return Object.fromEntries(Object.keys(loaded).map((id) => [id, newest(loaded[id], known?.[id])]));
+  }, [roster, known]);
+}
+
+function sameMarks(a: Marks = {}, b: Marks) {
   const ids = Object.keys(a);
   return ids.length === Object.keys(b).length && ids.every((id) => a[id] === b[id]);
 }
 
-/** Brings a sheet up to date with a class that has just been loaded. */
-export function rosterLoaded(key: string, server: ServerMarks) {
-  seen.delete(key);
+/** Whether marks are no different from how the class page would start out. */
+function isUnchanged(statuses: Marks, server: ServerMarks) {
+  return Object.entries(statuses).every(([id, status]) => id in server && status === (server[id]?.status ?? "PRESENT"));
+}
+
+// ── Marking ──────────────────────────────────────────────────────────────
+
+/** Brings what's kept for a class up to date when its page has loaded it. */
+export function classLoaded(userId: string, sessionId: string, { session, roster }: AttendanceReply) {
+  const key = sheetKey(userId, sessionId);
+  noteMarks(key, serverMarks(roster));
+  adoptOldSheet(userId, sessionId, classTitle(session));
   const sheet = readSheet(key);
-  if (!sheet || sheet.queued) return;
-  if (sheet.refused) updateSheet(key, { base: server });
-  // Marks that weren't saved but are what the class has now anyway.
-  else if (Object.keys(server).every((id) => (sheet.statuses[id] ?? server[id]) === (server[id] ?? "PRESENT"))) writeSheet(key, null);
+  if (sheet?.refused) updateSheet(key, { base: seen.get(key) });
+  else if (sheet && !sheet.queued) {
+    // Marks that weren't saved, but are what the class has now anyway.
+    const inClass = Object.fromEntries(roster.flatMap(({ studentId: id }) => (sheet.statuses[id] ? [[id, sheet.statuses[id]]] : [])));
+    if (isUnchanged(inClass, seen.get(key) ?? {})) writeSheet(key, null);
+  }
+  changed();
 }
 
-/** What the server had when a sheet was last sent, for a page that loaded before that. */
-const seen = new Map<string, ServerMarks>();
-
-export function useSeenMarks(key: string) {
-  return useSyncExternalStore(subscribe, () => seen.get(key));
+/** Keeps marks as they're made, along with any another tab has for students who aren't on this one's roster. */
+export function keepMarks(key: string, title: string, marks: Marks) {
+  const sheet = readSheet(key);
+  const server = seen.get(key) ?? {};
+  const statuses = { ...sheet?.statuses, ...marks };
+  // Nothing left to keep once they're back to how they were. A sheet that's
+  // waiting always is: everyone present looks unchanged on an unmarked class.
+  const drop = !sheet?.queued && !sheet?.refused && isUnchanged(statuses, server);
+  writeSheet(key, drop ? null : { queued: false, base: server, ...sheet, title, statuses });
 }
+
+// ── Waiting and refused ──────────────────────────────────────────────────
 
 // Classes being saved right now. They aren't "waiting" unless that fails, so
 // the banner doesn't flash up on every save.
@@ -161,44 +261,76 @@ const saving = new Set<string>();
 /** How many sheets are waiting on this device to be sent. */
 export function useQueuedCount(userId: string | null) {
   return useSyncExternalStore(subscribe, () =>
-    userId ? queuedSessions(userId).filter((sessionId) => !saving.has(sheetKey(userId, sessionId))).length : 0
+    userId ? sheetsOf(userId).filter(({ key, sheet }) => sheet?.queued && !saving.has(key)).length + oldSheets(userId).length : 0
   );
+}
+
+/** The class whose page is showing its marks, and why they were refused if they were. */
+let openKey: string | null = null;
+
+export function setOpenClass(key: string | null) {
+  openKey = key;
+  changed();
+}
+
+export interface RefusedSheet {
+  key: string;
+  sessionId: string;
+  title?: string;
+  reason: string;
+}
+
+/** Sheets the server wouldn't take, except on the class page that's already showing it. */
+export function useRefusedSheets(userId: string | null): RefusedSheet[] {
+  const json = useSyncExternalStore(subscribe, () =>
+    JSON.stringify(
+      (userId ? sheetsOf(userId) : [])
+        .filter(({ key, sheet }) => sheet?.refused && key !== openKey)
+        .map(({ key, sessionId, sheet }) => ({ key, sessionId, title: sheet?.title, reason: sheet?.refused }))
+    )
+  );
+  return useMemo(() => JSON.parse(json), [json]);
 }
 
 // ── Sending ──────────────────────────────────────────────────────────────
 
-/** Queues a sheet and sends it. Carries on if the page is closed meanwhile. */
-export async function saveSheet(userId: string, sessionId: string, sheet: Pick<Sheet, "statuses" | "base">): Promise<SendResult> {
+/** Queues marks and sends them. Carries on if the page is closed meanwhile. */
+export async function saveMarks(userId: string, sessionId: string, title: string, marks: Marks): Promise<SendResult> {
   const key = sheetKey(userId, sessionId);
   saving.add(key);
   try {
-    writeSheet(key, { ...sheet, attempted: readSheet(key)?.attempted, queued: true });
+    const sheet = readSheet(key);
+    writeSheet(key, {
+      base: seen.get(key) ?? {},
+      ...sheet,
+      title,
+      statuses: { ...sheet?.statuses, ...marks },
+      queued: true,
+      refused: undefined,
+    });
     return await sendSheet(userId, sessionId);
   } finally {
     saving.delete(key);
-    window.dispatchEvent(new Event(EVENT));
+    changed();
   }
 }
 
 let flushing = false;
 
-/** Sends every sheet this person has waiting, and says which went and which were refused. */
+/** Sends every sheet this person has waiting, and says how many went. */
 export async function flushAttendanceQueue(userId: string) {
-  const sent: string[] = [];
-  const refused: string[] = [];
-  if (flushing || !navigator.onLine) return { sent, refused };
+  let sent = 0;
+  if (flushing || !navigator.onLine) return sent;
   flushing = true;
   try {
     await adoptOldSheets(userId);
-    for (const sessionId of queuedSessions(userId)) {
-      const { state } = await sendSheet(userId, sessionId);
-      if (state === "sent") sent.push(sessionId);
-      if (state === "refused") refused.push(sessionId);
+    for (const { sessionId, sheet } of sheetsOf(userId)) {
+      if (sheet?.queued && (await sendSheet(userId, sessionId)).state === "sent") sent++;
     }
   } finally {
     flushing = false;
   }
-  return { sent, refused };
+  return sent;
 }
 
 const turns = new Map<string, Promise<unknown>>();
@@ -222,41 +354,56 @@ async function deliver(userId: string, sessionId: string): Promise<SendResult> {
     return { state: "refused" };
   };
   let sent = false;
+  let beaten = false;
+  let roster: RosterRow[] | undefined;
   try {
-    // Marks made while a sheet is on its way are sent after it.
+    // More than once if more is marked while a sheet is on its way.
     while (isQueued(key)) {
       checkSignedInAs(userId);
-      const { roster } = await api.get<RosterReply>(pathFor(sessionId), { timeoutMs: TIMEOUT_MS });
-      const server: ServerMarks = Object.fromEntries(roster.map((r) => [r.studentId, r.status]));
+      roster ??= (await loadAttendance(sessionId, TIMEOUT_MS)).roster;
+      const server = serverMarks(roster);
 
       // Read now, not before: it may have been changed or discarded meanwhile.
       const sheet = readSheet(key);
       if (!sheet?.queued) break;
       const { statuses, base, attempted } = sheet;
       // Only for students still in the class; the server refuses the rest.
-      const marks: Marks = Object.fromEntries(Object.entries(statuses).filter(([id]) => id in server));
-      const marked = Object.keys(marks);
-      if (marked.length === 0) return refuse(NOBODY_LEFT);
-
-      // From here on, only marks other than these can be someone else's.
+      const marked = Object.keys(statuses).filter((id) => id in server);
+      const different = marked.filter((id) => server[id]?.status !== statuses[id]);
+      // Not what these marks were made on top of, nor what was sent from here.
+      const unseen = different.some((id) => {
+        const mark = server[id];
+        return mark && mark.markedAt !== base[id]?.markedAt && !(mark.mine && mark.status === attempted?.[id]);
+      });
       updateSheet(key, { base: server });
-      if (marked.some((id) => server[id] !== (base[id] ?? null) && server[id] !== marks[id] && server[id] !== attempted?.[id])) {
-        return refuse(ALREADY_SAVED);
-      }
-
-      if (marked.some((id) => server[id] !== marks[id])) {
-        updateSheet(key, { attempted: marks });
+      if (marked.length === 0) return refuse(NOBODY_LEFT);
+      if (unseen) return refuse(ALREADY_SAVED);
+      if (different.length > 0) {
+        updateSheet(key, { attempted: statuses });
         checkSignedInAs(userId);
-        const records = marked.map((studentId) => ({ studentId, status: marks[studentId] }));
-        await api.post(pathFor(sessionId), { records }, { timeoutMs: TIMEOUT_MS });
+        const records = marked.map((studentId) => ({
+          studentId,
+          status: statuses[studentId],
+          replaces: server[studentId]?.markedAt ?? null,
+        }));
+        try {
+          const reply = await api.post<Partial<AttendanceReply>>(pathFor(sessionId), { records }, { timeoutMs: TIMEOUT_MS });
+          roster = reply.roster;
+        } catch (error) {
+          // Someone saved the class just before this. Look at what they saved.
+          if (beaten || !(error instanceof ApiError) || error.status !== 409) throw error;
+          beaten = true;
+          roster = undefined;
+          continue;
+        }
+        // The previous version of the server doesn't say how the class is now.
+        roster ??= (await loadAttendance(sessionId, TIMEOUT_MS)).roster;
+        noteMarks(key, serverMarks(roster));
+        // Other tabs learn it from the sheet, just before it goes.
+        updateSheet(key, { base: serverMarks(roster) });
       }
-
-      const now = { ...server, ...marks };
-      seen.set(key, now);
-      const latest = readSheet(key);
-      if (latest && !sameMarks(latest.statuses, statuses)) updateSheet(key, { base: now, attempted: undefined });
-      else writeSheet(key, null);
       sent = true;
+      if (sameMarks(readSheet(key)?.statuses, statuses)) writeSheet(key, null);
     }
   } catch (error) {
     if (!(error instanceof ApiError) || isTemporary(error)) return { state: "waiting", error };
@@ -277,22 +424,42 @@ function isTemporary({ status }: ApiError) {
   return status === 0 || status === 401 || status === 408 || status === 429 || status >= 500;
 }
 
-/**
- * Sheets saved by the previous version don't say whose they are. They go to
- * the first person to sign in who can open the class.
- */
+// ── Sheets from the previous version ─────────────────────────────────────
+
+/** Classes with an old sheet that this person can't open, so it isn't theirs. */
+const notTheirs = new Set<string>();
+
+/** Classes with an old sheet waiting to be sent. They don't say whose they are. */
+function oldSheets(userId: string) {
+  return Object.keys(localStorage)
+    .filter((key) => key.startsWith(OLD_PREFIX) && isQueued(key))
+    .map((key) => key.slice(OLD_PREFIX.length))
+    .filter((sessionId) => !notTheirs.has(sheetKey(userId, sessionId)));
+}
+
+/** They go to the first person to sign in who can open the class. */
 async function adoptOldSheets(userId: string) {
-  for (const old of Object.keys(localStorage).filter((key) => key.startsWith(OLD_PREFIX))) {
-    const sessionId = old.slice(OLD_PREFIX.length);
+  for (const sessionId of oldSheets(userId)) {
+    if (readSheet(sheetKey(userId, sessionId))) continue;
     try {
       checkSignedInAs(userId);
-      await api.get(pathFor(sessionId), { timeoutMs: TIMEOUT_MS });
-    } catch {
-      continue;
+      const { session } = await loadAttendance(sessionId, TIMEOUT_MS);
+      adoptOldSheet(userId, sessionId, classTitle(session));
+    } catch (error) {
+      if (error instanceof ApiError && !isTemporary(error)) {
+        notTheirs.add(sheetKey(userId, sessionId));
+        changed();
+      }
     }
-    const key = sheetKey(userId, sessionId);
-    const sheet = readSheet(old);
-    if (sheet && !readSheet(key)) writeSheet(key, sheet);
-    localStorage.removeItem(old);
   }
+}
+
+function adoptOldSheet(userId: string, sessionId: string, title: string) {
+  const key = sheetKey(userId, sessionId);
+  const old = OLD_PREFIX + sessionId;
+  const sheet = readSheet(old);
+  // One that's there already goes first.
+  if (!sheet || readSheet(key)) return;
+  localStorage.removeItem(old);
+  writeSheet(key, { ...sheet, title });
 }
