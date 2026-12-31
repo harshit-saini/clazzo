@@ -1,37 +1,43 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
 import { useAuth } from "../auth/AuthContext";
-import { flushAttendanceQueue, onQueueChange, queuedCount } from "../lib/attendanceQueue";
+import { adoptOldSheets, flushAttendanceQueue, useQueuedCount } from "../lib/attendanceQueue";
 import { useToast } from "./ToastContext";
 
-/** Mounted once for staff: sends offline-saved attendance as soon as the device is back online. */
+/** How often waiting sheets are tried again, in case it's the server that's down and not the connection. */
+const RETRY_MS = 20_000;
+
+/** Mounted once for staff: sends attendance waiting on this device as soon as the server can be reached. */
 export function AttendanceSync() {
   const { identity } = useAuth();
   const showToast = useToast();
-  const isStaff = identity?.kind === "STAFF";
-  const [waiting, setWaiting] = useState(() => queuedCount());
+  const userId = identity?.kind === "STAFF" ? identity.id : null;
+  const waiting = useQueuedCount(userId);
+  const anyWaiting = waiting > 0;
 
-  useEffect(() => onQueueChange(() => setWaiting(queuedCount())), []);
+  const send = useCallback(async () => {
+    if (!userId) return;
+    const { sent, refused } = await flushAttendanceQueue(userId);
+    if (sent.length) showToast(`Attendance saved on this device for ${sent.length} class${sent.length === 1 ? "" : "es"} has now been sent.`);
+    // The class's own page says why.
+    const elsewhere = refused.filter((sessionId) => !window.location.pathname.endsWith(`/${sessionId}`)).length;
+    if (elsewhere) showToast(`${elsewhere} attendance sheet${elsewhere === 1 ? "" : "s"} couldn't be sent — open the class to check it.`, "error");
+  }, [userId, showToast]);
 
   useEffect(() => {
-    if (!isStaff) return;
-    let cancelled = false;
-    async function run() {
-      const { sent, failed } = await flushAttendanceQueue();
-      if (cancelled) return;
-      if (sent) showToast(`Attendance saved offline for ${sent} class${sent === 1 ? "" : "es"} has now been sent.`);
-      if (failed) showToast(`${failed} offline attendance sheet${failed === 1 ? "" : "s"} couldn't be sent — open the class to check it.`, "error");
-    }
-    run();
-    window.addEventListener("online", run);
-    const timer = window.setInterval(run, 60_000);
-    return () => {
-      cancelled = true;
-      window.removeEventListener("online", run);
-      window.clearInterval(timer);
-    };
-  }, [isStaff, showToast]);
+    if (!userId) return;
+    adoptOldSheets(userId);
+    send();
+    window.addEventListener("online", send);
+    return () => window.removeEventListener("online", send);
+  }, [userId, send]);
 
-  if (!isStaff || waiting === 0) return null;
+  useEffect(() => {
+    if (!anyWaiting) return;
+    const timer = window.setInterval(send, RETRY_MS);
+    return () => window.clearInterval(timer);
+  }, [anyWaiting, send]);
+
+  if (!anyWaiting) return null;
   return (
     <div className="offline-banner sync-banner" role="status">
       {waiting} attendance sheet{waiting === 1 ? " is" : "s are"} saved on this device and will be sent when you're online.

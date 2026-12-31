@@ -595,6 +595,8 @@ body:has(.sticky-bar) .install-card { display: none; }
    page zoomed right in), so there it waits at the end of the list. */
 @media (max-height: 480px) {
   .sticky-bar { position: static; }
+  /* Room to scroll it clear of a toast. */
+  html:has(.toast) .sticky-bar { margin-bottom: 84px; }
 }
 /* Elsewhere it leaves this much room for what it would cover: students reached
    with Tab, and toasts, which would sit on the Save button. */
@@ -608,7 +610,7 @@ body:has(.sticky-bar) .install-card { display: none; }
   html:has(.sticky-bar .form-error) { --bar-space: 300px; }
 }
 /* The banner sticks to the top on wide screens. */
-html:has(.offline-banner) :focus-visible { scroll-margin-top: 60px; }
+html:has(.offline-banner) :focus-visible { scroll-margin-top: 84px; }
 /* The focused input has no size of its own, so this makes room for the whole
    row. (scroll-padding would also move the page when a student is clicked.) */
 .att-opt input:focus-visible { scroll-margin: 100px 0 var(--bar-space, 40px); }
