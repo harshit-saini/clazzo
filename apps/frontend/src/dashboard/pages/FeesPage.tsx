@@ -9,6 +9,7 @@ import { AsyncState } from "../../components/AsyncState";
 import { DataTable } from "../../components/DataTable";
 import { FormField, Select, TextInput } from "../../components/FormField";
 import { GroupSelect } from "../../components/GroupSelect";
+import { InvoiceRunPreview, type InvoiceRun } from "../../components/InvoiceRunPreview";
 import { Modal } from "../../components/Modal";
 import { PageHeader } from "../../components/PageHeader";
 import { InvoiceStatusTag } from "../../components/StatusTag";
@@ -237,21 +238,11 @@ export function FeesPage() {
   );
 }
 
-interface GenerateResult {
-  created: number;
-  toCreate: number;
-  skipped: number;
-  studentCount: number;
-  amountEach: string;
-  total: string;
-  dueDate: string;
-}
-
 /**
  * Bills a whole group for a month in one go. Always previews first (dry
  * run) so the owner sees how many invoices — and how much money — before
- * anything is written; students already billed for that month are skipped,
- * so running it twice never double-bills.
+ * anything is written; students already charged for that month are skipped,
+ * so nobody is billed twice.
  */
 function GenerateInvoicesModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const formId = useId();
@@ -259,7 +250,7 @@ function GenerateInvoicesModal({ onClose, onDone }: { onClose: () => void; onDon
   const { units } = useUnits();
   const [unitId, setUnitId] = useState("");
   const [period, setPeriod] = useState(currentMonth());
-  const [preview, setPreview] = useState<GenerateResult | null>(null);
+  const [preview, setPreview] = useState<InvoiceRun | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -271,7 +262,7 @@ function GenerateInvoicesModal({ onClose, onDone }: { onClose: () => void; onDon
     setFields({});
     setBusy(true);
     try {
-      const result = await api.post<GenerateResult>(`/api/units/${unitId}/invoices/generate`, { period, dryRun });
+      const result = await api.post<InvoiceRun>(`/api/units/${unitId}/invoices/generate`, { period, dryRun });
       if (dryRun) {
         setPreview(result);
       } else {
@@ -313,8 +304,8 @@ function GenerateInvoicesModal({ onClose, onDone }: { onClose: () => void; onDon
         }}
       >
         <p className="text-muted" style={{ marginTop: 0 }}>
-          Bills every active student in a group using the group's fee structure (or the nearest parent group's). Anyone already
-          billed for the month is skipped.
+          Bills every active student in a group and the groups inside it. Each one is charged their own group's fee, or the
+          nearest parent group's if it has none. Anyone who has already been charged it for the month is skipped.
         </p>
         <FormField label="Group" required error={fields.orgUnitId}>
           <GroupSelect
@@ -325,6 +316,7 @@ function GenerateInvoicesModal({ onClose, onDone }: { onClose: () => void; onDon
             }}
             emptyLabel="Choose a group…"
             required
+            disabled={busy}
           />
         </FormField>
         <FormField label="Month" required error={fields.period}>
@@ -336,30 +328,13 @@ function GenerateInvoicesModal({ onClose, onDone }: { onClose: () => void; onDon
               setPeriod(e.target.value);
               setPreview(null);
             }}
+            disabled={busy}
           />
         </FormField>
         {error && <p className="form-error" role="alert">{error}</p>}
       </form>
 
-      {preview && (
-        <div className="banner banner-info" role="status">
-          {preview.toCreate === 0 ? (
-            <>
-              Nothing to create — {preview.studentCount === 0 ? "this group has no active students." : "everyone is already billed for this month."}
-            </>
-          ) : (
-            <>
-              <strong>
-                {preview.toCreate} invoice{preview.toCreate === 1 ? "" : "s"} of {rupees(preview.amountEach)}
-              </strong>{" "}
-              (total {rupees(preview.total)}), due {formatDate(preview.dueDate)}.
-              {preview.skipped > 0 && (
-                <> {preview.skipped} student{preview.skipped === 1 ? " is" : "s are"} already billed and will be skipped.</>
-              )}
-            </>
-          )}
-        </div>
-      )}
+      {preview && <InvoiceRunPreview run={preview} />}
     </Modal>
   );
 }

@@ -11,9 +11,11 @@ import { DataTable } from "../../components/DataTable";
 import { EmptyState } from "../../components/EmptyState";
 import { FormField, Select, TextInput } from "../../components/FormField";
 import { GroupSelect } from "../../components/GroupSelect";
+import { InvoiceRunPreview, type InvoiceRun } from "../../components/InvoiceRunPreview";
 import { Modal } from "../../components/Modal";
 import { PageHeader, SectionHeader } from "../../components/PageHeader";
 import { StatCard } from "../../components/StatCard";
+import { TabList } from "../../components/TabList";
 import { AttendanceTag, InvoiceStatusTag } from "../../components/StatusTag";
 import { useToast } from "../../components/ToastContext";
 
@@ -52,7 +54,10 @@ interface UnitDetail {
   children: { id: string; name: string; level: { name: string } | null }[];
   courses: CourseRow[];
   roster: RosterStudent[];
+  /** Set on this group itself. */
   feeStructure: FeeStructure | null;
+  /** What applies when the group has none of its own: the nearest parent's. */
+  inheritedFeeStructure?: (FeeStructure & { orgUnit: { id: string; name: string } }) | null;
 }
 
 interface ScheduleSlot {
@@ -96,17 +101,6 @@ interface InvoiceList {
   items: Invoice[];
   total: number;
   summary: { outstanding: string; overdue: string; overdueCount: number };
-}
-
-interface InvoicePreview {
-  period: string;
-  amountEach: string;
-  dueDate: string;
-  studentCount: number;
-  toCreate: number;
-  skipped: number;
-  total: string;
-  created: number;
 }
 
 interface StaffMember {
@@ -264,7 +258,7 @@ export function UnitDetailPage() {
               subtitle={`${unit.level?.name ?? "Group"} · ${plural(unit.roster.length, "student")}`}
             />
 
-            <div className="tabs" role="tablist" aria-label={`${unit.name} sections`} onKeyDown={onTabKeyDown}>
+            <TabList label={`${unit.name} sections`} active={active} onKeyDown={onTabKeyDown}>
               {tabs.map((key) => (
                 <button
                   key={key}
@@ -283,7 +277,7 @@ export function UnitDetailPage() {
                   {TAB_LABELS[key]}
                 </button>
               ))}
-            </div>
+            </TabList>
 
             <div role="tabpanel" id={`unit-panel-${active}`} aria-labelledby={`unit-tab-${active}`} tabIndex={0}>
               {active === "overview" && (
@@ -329,12 +323,13 @@ function OverviewTab({
   canSeeFees: boolean;
   goTo: (tab: TabKey) => void;
 }) {
+  const fee = unit.feeStructure ?? unit.inheritedFeeStructure;
   const steps: { text: string; tab: TabKey; action: string }[] = [];
   if (isOwner) {
     if (unit.roster.length === 0) steps.push({ text: "No students are in this group yet.", tab: "students", action: "Enrol students" });
     if (unit.courses.length === 0) steps.push({ text: "No subjects have been added.", tab: "timetable", action: "Add a subject" });
     else if (slots && slots.length === 0) steps.push({ text: "There is no weekly timetable.", tab: "timetable", action: "Set up the timetable" });
-    if (canSeeFees && !unit.feeStructure) steps.push({ text: "No fee structure is set.", tab: "fees", action: "Set the fees" });
+    if (canSeeFees && !fee) steps.push({ text: "No fee structure is set.", tab: "fees", action: "Set the fees" });
   }
   const emptyForOthers = !isOwner && (unit.roster.length === 0 || unit.courses.length === 0);
 
@@ -348,11 +343,8 @@ function OverviewTab({
           <StatCard
             label="Fee structure"
             accent="accent-2"
-            value={
-              unit.feeStructure
-                ? `${rupees(unit.feeStructure.amount)} ${CYCLE_LABELS[unit.feeStructure.billingCycle].toLowerCase()}`
-                : "Not set"
-            }
+            value={fee ? `${rupees(fee.amount)} ${CYCLE_LABELS[fee.billingCycle].toLowerCase()}` : "Not set"}
+            note={!unit.feeStructure && unit.inheritedFeeStructure ? `From ${unit.inheritedFeeStructure.orgUnit.name}` : undefined}
           />
         )}
       </div>
@@ -1805,7 +1797,8 @@ function FeesTab({
   const showToast = useToast();
   const [editOpen, setEditOpen] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
-  const structure = unit.feeStructure;
+  const inherited = unit.feeStructure ? null : (unit.inheritedFeeStructure ?? null);
+  const structure = unit.feeStructure ?? inherited;
 
   const invoices = useApiData<InvoiceList>(() => api.get<InvoiceList>(`/api/invoices?orgUnitId=${unit.id}&take=50`), [unit.id]);
 
@@ -1817,13 +1810,19 @@ function FeesTab({
           actions={
             canEditStructure && (
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditOpen(true)}>
-                {structure ? "Edit fee structure" : "Set fee structure"}
+                {inherited ? "Set a different fee" : structure ? "Edit fee structure" : "Set fee structure"}
               </button>
             )
           }
         />
         {structure ? (
           <div className="card card-md">
+            {inherited && (
+              <p style={{ margin: 0 }}>
+                {unit.name} uses the fee set on{" "}
+                <Link to={`/dashboard/structure/${inherited.orgUnit.id}?tab=fees`}>{inherited.orgUnit.name}</Link>.
+              </p>
+            )}
             <dl className="sd-dl">
               <dt>Amount</dt>
               <dd>{rupees(structure.amount)}</dd>
@@ -1841,7 +1840,7 @@ function FeesTab({
           <EmptyState
             title={
               canEditStructure
-                ? "No fee structure for this group. Set the amount to bill students automatically each month. A parent group's structure also applies here."
+                ? "No fee structure for this group. Set the amount to charge when you generate invoices."
                 : "No fee structure has been set for this group."
             }
             action={
@@ -1885,7 +1884,7 @@ function FeesTab({
                 caption={`Invoices for ${unit.name}`}
                 rows={res.items}
                 rowKey={(i) => i.id}
-                emptyMessage="No invoices for this group yet. Use “Generate invoices” to bill a month for everyone in it."
+                emptyMessage="No invoices for this group yet. Use “Generate invoices” to bill a month for everyone in it. Students billed from a group above this one are listed there."
                 columns={[
                   { header: "Student", primary: true, render: (i) => <Link to={`/dashboard/students/${i.student.id}`}>{i.student.name}</Link> },
                   { header: "Due", render: (i) => formatDate(i.dueDate) },
@@ -1932,7 +1931,10 @@ function FeesTab({
 }
 
 function FeeStructureModal({ unit, onClose, onSaved }: { unit: UnitDetail; onClose: () => void; onSaved: () => void }) {
-  const structure = unit.feeStructure;
+  // A group on its parent's fee starts from those values, so changing only
+  // the amount doesn't silently reset the frequency or due day.
+  const inherited = unit.feeStructure ? null : (unit.inheritedFeeStructure ?? null);
+  const structure = unit.feeStructure ?? inherited;
   const [amount, setAmount] = useState(structure ? String(Number(structure.amount)) : "");
   const [billingCycle, setBillingCycle] = useState<string>(structure?.billingCycle ?? "MONTHLY");
   const [dueDay, setDueDay] = useState(structure?.dueDayOfMonth != null ? String(structure.dueDayOfMonth) : "");
@@ -1942,6 +1944,7 @@ function FeeStructureModal({ unit, onClose, onSaved }: { unit: UnitDetail; onClo
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    setError(null);
     const problems: Record<string, string> = {};
     if (!(Number(amount) > 0)) problems.amount = "Enter an amount greater than 0.";
     if (dueDay !== "" && !(Number.isInteger(Number(dueDay)) && Number(dueDay) >= 1 && Number(dueDay) <= 28)) {
@@ -1950,14 +1953,22 @@ function FeeStructureModal({ unit, onClose, onSaved }: { unit: UnitDetail; onClo
     setFields(problems);
     if (Object.keys(problems).length > 0) return;
 
+    const dueDayOfMonth = dueDay === "" ? null : Number(dueDay);
+    // Saving an exact copy would cut the group off from later changes to its
+    // parent's fee, with no way back.
+    if (
+      inherited &&
+      Number(amount) === Number(inherited.amount) &&
+      billingCycle === inherited.billingCycle &&
+      dueDayOfMonth === inherited.dueDayOfMonth
+    ) {
+      setError(`This is the same as the fee from ${inherited.orgUnit.name}. Change something to set a different fee, or close this to keep using it.`);
+      return;
+    }
+
     setBusy(true);
-    setError(null);
     try {
-      await api.put(`/api/units/${unit.id}/fee-structure`, {
-        amount: Number(amount),
-        billingCycle,
-        dueDayOfMonth: dueDay === "" ? null : Number(dueDay),
-      });
+      await api.put(`/api/units/${unit.id}/fee-structure`, { amount: Number(amount), billingCycle, dueDayOfMonth });
       onSaved();
     } catch (err) {
       if (err instanceof ApiError) setFields(fieldErrors(err.issues));
@@ -1968,7 +1979,7 @@ function FeeStructureModal({ unit, onClose, onSaved }: { unit: UnitDetail; onClo
 
   return (
     <Modal
-      title={structure ? "Edit fee structure" : "Set fee structure"}
+      title={inherited ? `Set a different fee for ${unit.name}` : structure ? "Edit fee structure" : "Set fee structure"}
       onClose={onClose}
       busy={busy}
       actions={
@@ -1978,6 +1989,11 @@ function FeeStructureModal({ unit, onClose, onSaved }: { unit: UnitDetail; onClo
       }
     >
       <form id="fee-structure-form" onSubmit={submit}>
+        {inherited && (
+          <p className="text-muted" style={{ marginTop: 0 }}>
+            This replaces the fee from {inherited.orgUnit.name} for {unit.name} and any groups inside it without their own fee.
+          </p>
+        )}
         <FormField label="Amount (₹)" required error={fields.amount}>
           <TextInput type="number" min="0" step="0.01" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </FormField>
@@ -2014,7 +2030,7 @@ function GenerateInvoicesModal({
   onGenerated: (created: number, period: string) => void;
 }) {
   const [period, setPeriod] = useState(isoDay(0).slice(0, 7));
-  const [preview, setPreview] = useState<InvoicePreview | null>(null);
+  const [preview, setPreview] = useState<InvoiceRun | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [periodError, setPeriodError] = useState<string | undefined>();
@@ -2025,7 +2041,7 @@ function GenerateInvoicesModal({
     setError(null);
   }
 
-  async function run(dryRun: boolean): Promise<InvoicePreview | null> {
+  async function run(dryRun: boolean): Promise<InvoiceRun | null> {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
       setPeriodError("Choose the month to bill.");
       return null;
@@ -2034,7 +2050,7 @@ function GenerateInvoicesModal({
     setBusy(true);
     setError(null);
     try {
-      return await api.post<InvoicePreview>(`/api/units/${unit.id}/invoices/generate`, { period, dryRun });
+      return await api.post<InvoiceRun>(`/api/units/${unit.id}/invoices/generate`, { period, dryRun });
     } catch (err) {
       setError(errorMessage(err, "Could not prepare the invoices. Please try again."));
       return null;
@@ -2073,32 +2089,14 @@ function GenerateInvoicesModal({
     >
       <form id="generate-invoices-form" onSubmit={submit}>
         <p className="sd-help" style={{ marginTop: 0, marginBottom: 14 }}>
-          Bills everyone in {unit.name} (and the groups inside it) for one month, using the group&rsquo;s fee structure. Students who already have an invoice
-          for that month are skipped, so it is safe to run again after new admissions.
+          Bills everyone in {unit.name} and the groups inside it for one month. Each student is charged their own group&rsquo;s fee, or the nearest
+          parent group&rsquo;s if it has none. Anyone who has already been charged it for that month is skipped, so it is safe to run
+          again after new admissions.
         </p>
         <FormField label="Month" required error={periodError}>
-          <TextInput type="month" value={period} onChange={(e) => changePeriod(e.target.value)} />
+          <TextInput type="month" value={period} onChange={(e) => changePeriod(e.target.value)} disabled={busy} />
         </FormField>
-        {preview && (
-          <div className="ud-preview" role="status">
-            {preview.toCreate > 0 ? (
-              <>
-                <strong>
-                  {plural(preview.toCreate, "invoice")} will be created for {preview.period}
-                </strong>
-                <span>
-                  {rupees(preview.amountEach)} each, {rupees(preview.total)} in total, due {formatDate(preview.dueDate)}.
-                </span>
-              </>
-            ) : (
-              <strong>Nothing to create for {preview.period}.</strong>
-            )}
-            <span className="text-muted">
-              {plural(preview.studentCount, "student")} in the group
-              {preview.skipped > 0 ? `, ${preview.skipped} already invoiced and skipped` : ""}.
-            </span>
-          </div>
-        )}
+        {preview && <InvoiceRunPreview run={preview} />}
         {error && (
           <p className="form-error" role="alert">
             {error}

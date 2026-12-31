@@ -24,19 +24,32 @@ export function useApiData<T>(fetcher: () => Promise<T>, deps: unknown[] = []): 
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
 
+  const [unreachable, setUnreachable] = useState(false);
+
   const reload = useCallback(() => setTick((t) => t + 1), []);
+
+  // A page that failed for lack of a connection loads itself when the
+  // connection is back, as the offline banner promises.
+  useEffect(() => {
+    if (!unreachable) return;
+    window.addEventListener("online", reload);
+    return () => window.removeEventListener("online", reload);
+  }, [unreachable, reload]);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setUnreachable(false);
     fetcherRef
       .current()
       .then((result) => {
         if (!cancelled) setData(result);
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+        if (cancelled) return;
+        setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+        setUnreachable(err instanceof ApiError && err.isNetworkError);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

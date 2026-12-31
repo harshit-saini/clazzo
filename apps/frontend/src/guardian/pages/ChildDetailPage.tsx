@@ -3,6 +3,8 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, apiUrl, ApiError } from "../../lib/api";
 import { useApiData } from "../../lib/useApiData";
 import { AsyncState } from "../../components/AsyncState";
+import { StatCard } from "../../components/StatCard";
+import { TabList } from "../../components/TabList";
 import { AttendanceTag, InvoiceStatusTag } from "../../components/StatusTag";
 import { EmptyState } from "../../components/EmptyState";
 import { SubjectIcon } from "../../components/SubjectIcon";
@@ -121,7 +123,7 @@ export function ChildDetailPage() {
             }
           />
 
-          <div className="tabs" role="tablist" aria-label={`${detail.student.name} sections`} onKeyDown={onTabKeyDown}>
+          <TabList label={`${detail.student.name} sections`} active={active} onKeyDown={onTabKeyDown}>
             {TAB_KEYS.map((key) => (
               <button
                 key={key}
@@ -140,7 +142,7 @@ export function ChildDetailPage() {
                 {TAB_LABELS[key]}
               </button>
             ))}
-          </div>
+          </TabList>
 
           <div role="tabpanel" id={`child-panel-${active}`} aria-labelledby={`child-tab-${active}`} tabIndex={0}>
             {active === "overview" && <OverviewTab detail={detail} />}
@@ -269,18 +271,9 @@ function FeesTab({ detail }: { detail: ChildDetail }) {
   return (
     <div>
       <div className="stat-grid" style={{ marginBottom: 20 }}>
-        <div className={`stat-card${overdue > 0 ? " stat-bad" : ""}`}>
-          <span className="stat-label">Overdue</span>
-          <span className="stat-value">{rupees(overdue)}</span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-label">Still to pay</span>
-          <span className="stat-value">{rupees(due)}</span>
-        </div>
-        <div className="stat-card">
-          <span className="stat-label">Paid so far</span>
-          <span className="stat-value">{rupees(paid)}</span>
-        </div>
+        <StatCard label="Overdue" value={rupees(overdue)} sentiment={overdue > 0 ? "bad" : undefined} />
+        <StatCard label="Still to pay" value={rupees(due)} />
+        <StatCard label="Paid so far" value={rupees(paid)} />
       </div>
 
       {!institute.onlinePayments && due > 0 && (

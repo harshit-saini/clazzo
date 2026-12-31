@@ -1,36 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { api, ApiError } from "../../lib/api";
+import { ApiError } from "../../lib/api";
+import { useAuth } from "../../auth/AuthContext";
 import { useApiData } from "../../lib/useApiData";
 import { useDocumentTitle } from "../../lib/useDocumentTitle";
-import { useOnline } from "../../lib/useOnline";
-import { formatDate, formatTimeRange } from "../../lib/format";
 import { AsyncState } from "../../components/AsyncState";
 import { PageHeader } from "../../components/PageHeader";
 import { useToast } from "../../components/ToastContext";
-import { announceQueueChange, claimSession, draftKey } from "../../lib/attendanceQueue";
-
-type Status = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED";
-
-interface RosterRow {
-  studentId: string;
-  studentName: string;
-  status: Status | null;
-  markedAt: string | null;
-}
-
-interface SessionInfo {
-  date: string;
-  startTime: string;
-  endTime: string;
-  orgUnit: { id: string; name: string };
-  course: { id: string; name: string } | null;
-}
-
-interface AttendanceData {
-  session: SessionInfo;
-  roster: RosterRow[];
-}
+import {
+  classLoaded,
+  classTitle,
+  exceptLeft,
+  keepMarks,
+  loadAttendance,
+  removeSheet,
+  saveMarks,
+  setOpenClass,
+  sheetKey,
+  useServerMarks,
+  useSheet,
+  type AttendanceReply,
+  type Marks,
+  type Status,
+} from "../../lib/attendanceQueue";
 
 const STATUSES: { status: Status; label: string; short: string; key: string }[] = [
   { status: "PRESENT", label: "Present", short: "P", key: "p" },
@@ -39,142 +31,142 @@ const STATUSES: { status: Status; label: string; short: string; key: string }[] 
   { status: "EXCUSED", label: "Excused", short: "E", key: "e" },
 ];
 
-type Draft = Record<string, Status>;
-
-interface StoredDraft {
-  statuses: Draft;
-  /** True when a save failed for lack of a connection and is waiting to be re-sent. */
-  queued: boolean;
-}
-
-
-
-function loadDraft(sessionId: string): StoredDraft | null {
-  try {
-    const raw = localStorage.getItem(draftKey(sessionId));
-    return raw ? (JSON.parse(raw) as StoredDraft) : null;
-  } catch {
-    return null;
-  }
-}
-
-function sameDraft(a: Draft, b: Draft) {
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k]);
-}
-
 export function AttendanceMarkPage() {
   const { sessionId = "" } = useParams<{ sessionId: string }>();
-  const { data, loading, error, reload } = useApiData(
-    () => api.get<AttendanceData>(`/api/sessions/${sessionId}/attendance`),
-    [sessionId]
-  );
-  useDocumentTitle(data ? `Attendance — ${data.session.orgUnit.name}` : "Attendance");
+  const { identity } = useAuth();
+  const userId = identity?.id ?? "";
+  const { data, loading, error, reload } = useApiData(async () => ({ sessionId, ...(await loadAttendance(sessionId)) }), [sessionId, userId]);
+  const loaded = data?.sessionId === sessionId ? data : null;
+  // It may be about someone who joined since this page loaded.
+  const refused = Boolean(useSheet(sheetKey(userId, sessionId))?.refused);
+  useEffect(() => {
+    if (refused) reload();
+  }, [refused, reload]);
+  useDocumentTitle(loaded ? `Attendance — ${loaded.session.orgUnit.name}` : "Attendance");
 
   return (
-    <AsyncState loading={loading} error={error} data={data} onRetry={reload} backTo="/dashboard" backLabel="Back to dashboard">
-      {(d) => <MarkSheet key={sessionId} sessionId={sessionId} data={d} />}
+    // Failing to refresh doesn't take away a class that's already open.
+    <AsyncState loading={loading} error={loaded ? null : error} data={loaded} onRetry={reload} backTo="/dashboard" backLabel="Back to dashboard">
+      {(d) => <MarkSheet key={sessionId} userId={userId} sessionId={sessionId} data={d} />}
     </AsyncState>
   );
 }
 
-function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceData }) {
+function MarkSheet({ userId, sessionId, data }: { userId: string; sessionId: string; data: AttendanceReply }) {
   const { session, roster } = data;
   const navigate = useNavigate();
   const showToast = useToast();
-  const online = useOnline();
+  const key = sheetKey(userId, sessionId);
+  const title = classTitle(session);
 
-  // What the server has (or "Present" for anyone not marked yet).
-  const baseline = useMemo<Draft>(
-    () => Object.fromEntries(roster.map((r) => [r.studentId, r.status ?? "PRESENT"])),
-    [roster]
+  useLayoutEffect(() => classLoaded(userId, sessionId, data), [userId, sessionId, data]);
+  // While this page shows a sheet that was refused, the notice above it needn't.
+  useLayoutEffect(() => {
+    setOpenClass(key);
+    return () => setOpenClass(null);
+  }, [key]);
+
+  // What the server has, and what's marked here on top of it.
+  const sheet = useSheet(key);
+  const server = useServerMarks(key, roster);
+  const draft = useMemo<Marks>(
+    () => Object.fromEntries(roster.map(({ studentId: id }) => [id, sheet?.statuses[id] ?? server[id]?.status ?? "PRESENT"])),
+    [roster, sheet, server]
   );
-  const alreadyMarked = roster.some((r) => r.status !== null);
+  const alreadyMarked = Object.values(server).some(Boolean);
+  // Someone who joined the class after it was marked, say.
+  const anyUnmarked = !Object.values(server).every(Boolean);
+  const dirty = roster.some(({ studentId: id }) => draft[id] !== (server[id]?.status ?? "PRESENT"));
+  const queued = sheet?.queued ?? false;
+  const refused = sheet?.refused;
+  const conflict = refused && roster.some(({ studentId: id }) => server[id] && server[id]?.status !== draft[id]);
 
-  // An unfinished draft from an earlier visit (a closed tab, a dead
-  // connection) is restored instead of being thrown away.
-  const stored = useMemo(() => loadDraft(sessionId), [sessionId]);
-  const restorable = stored && !sameDraft({ ...baseline, ...stored.statuses }, baseline);
-  const [draft, setDraft] = useState<Draft>(restorable ? { ...baseline, ...stored.statuses } : baseline);
-  const [restored, setRestored] = useState(Boolean(restorable));
-  const [queued, setQueued] = useState(Boolean(restorable && stored.queued));
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const dirty = !sameDraft(draft, baseline);
-  const savingRef = useRef(false);
+  // Marks found here on opening the page, not made on it.
+  const [touched, setTouched] = useState(false);
+  const restored = sheet !== null && !touched;
 
-  // While this page is open it owns its roster; the app-wide sync takes over
-  // (and sends any queued marks) once the teacher moves on.
-  useEffect(() => claimSession(sessionId), [sessionId]);
-
-  // Persist the draft as it changes; clear it once it matches the server.
+  const open = useRef(true);
   useEffect(() => {
-    if (dirty) localStorage.setItem(draftKey(sessionId), JSON.stringify({ statuses: draft, queued } satisfies StoredDraft));
-    else localStorage.removeItem(draftKey(sessionId));
-    announceQueueChange();
-  }, [draft, queued, dirty, sessionId]);
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   // Warn before closing the tab with marks that haven't been saved.
+  const unsaved = dirty && !queued;
   useEffect(() => {
-    if (!dirty) return;
+    if (!unsaved) return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [unsaved]);
 
-  const save = useCallback(async () => {
-    if (savingRef.current) return;
-    savingRef.current = true;
+  async function save() {
+    if (busy || nothingToSave) return;
     setBusy(true);
+    setTouched(true);
     setSaveError(null);
-    try {
-      await api.post(`/api/sessions/${sessionId}/attendance`, {
-        records: Object.entries(draft).map(([studentId, status]) => ({ studentId, status })),
-      });
-      localStorage.removeItem(draftKey(sessionId));
-      setQueued(false);
-      showToast(queued ? "Attendance sent — it was waiting for a connection." : "Attendance saved.");
-      navigate("/dashboard");
-    } catch (err) {
-      if (err instanceof ApiError && err.isNetworkError) {
-        // No connection: keep the marks on this device and send them when
-        // the network is back, rather than losing a class's attendance.
-        setQueued(true);
-        setSaveError(
-          "You're offline. Your marks are kept on this device and will be sent automatically when you're back online — even if you leave this page."
-        );
-      } else {
-        setSaveError(err instanceof ApiError ? err.message : "Could not save attendance. Please try again.");
-      }
-    } finally {
-      savingRef.current = false;
-      setBusy(false);
+    const result = await saveMarks(userId, sessionId, title, draft);
+    if (result.state === "sent") {
+      showToast(`Attendance saved${exceptLeft(result.left)}.`);
+      if (open.current) navigate("/dashboard");
+      return;
     }
-  }, [draft, navigate, queued, sessionId, showToast]);
+    if (result.state === "waiting") {
+      const status = result.error instanceof ApiError ? result.error.status : 0;
+      const problem = !navigator.onLine
+        ? "You're offline."
+        : status === 0
+          ? "We can't reach Clazzo right now."
+          : status === 401
+            ? "You're not signed in any more."
+            : "Clazzo couldn't save this right now.";
+      const until = status === 401 ? "you sign in again" : "you're connected again, even if you leave this page";
+      setSaveError(`${problem} Your marks are kept on this device and will be sent when ${until}.`);
+    }
+    setBusy(false);
+  }
 
-  // Back online with a queued save: send it.
-  useEffect(() => {
-    if (online && queued && dirty) void save();
-  }, [online, queued, dirty, save]);
+  function mark(marks: Marks) {
+    setTouched(true);
+    keepMarks(key, title, marks);
+  }
 
   function set(studentId: string, status: Status) {
-    setDraft((d) => ({ ...d, [studentId]: status }));
-    setRestored(false);
+    mark({ ...draft, [studentId]: status });
   }
 
   function markAll(status: Status) {
-    setDraft(Object.fromEntries(roster.map((r) => [r.studentId, status])));
-    setRestored(false);
+    mark(Object.fromEntries(roster.map((r) => [r.studentId, status])));
   }
 
   function discardDraft() {
-    setDraft(baseline);
-    setQueued(false);
-    setRestored(false);
+    removeSheet(key);
     setSaveError(null);
   }
+
+  const nothingToSave = !dirty && !anyUnmarked && !sheet;
+
+  // Leaves room for the bar: its height depends on the message in it.
+  const bar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty("--bar-space", `${el.offsetHeight + (parseFloat(getComputedStyle(el).bottom) || 0) + 12}px`);
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--bar-space");
+    };
+  }, []);
 
   const tally = STATUSES.map((s) => ({ ...s, count: Object.values(draft).filter((v) => v === s.status).length }));
 
@@ -187,7 +179,7 @@ function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceDat
           { label: "Attendance" },
         ]}
         title={alreadyMarked ? "Edit attendance" : "Mark attendance"}
-        subtitle={`${session.course?.name ?? "Whole group"} · ${session.orgUnit.name} · ${formatDate(session.date)} · ${formatTimeRange(session.startTime, session.endTime)}`}
+        subtitle={title}
       />
 
       {alreadyMarked && !dirty && (
@@ -195,12 +187,17 @@ function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceDat
           Attendance was already saved for this class. Change anyone below and save to update it.
         </p>
       )}
-      {restored && (
+      {(restored || refused) && (
         <div className="banner banner-warning" role="status">
           <span>
-            {queued ? "These marks are waiting to be sent." : "We restored the marks you hadn't saved yet."}
+            {refused
+              ? // The bar says why, but isn't there without a roster.
+                `These marks couldn't be saved.${roster.length === 0 ? ` ${refused}` : ""}`
+              : queued
+                ? "These marks are waiting to be sent."
+                : "We restored the marks you hadn't saved yet."}
           </span>{" "}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={discardDraft}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={discardDraft} disabled={busy}>
             Discard them
           </button>
         </div>
@@ -239,7 +236,13 @@ function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceDat
               >
                 <div className="att-name">
                   {row.studentName}
-                  {row.markedAt && draft[row.studentId] === row.status && <span className="tag tag-outline">Saved</span>}
+                  {server[row.studentId]?.status === draft[row.studentId] && <span className="tag tag-outline">Saved</span>}
+                  {alreadyMarked && !server[row.studentId] && <span className="tag tag-outline">Not marked yet</span>}
+                  {refused && server[row.studentId] && server[row.studentId]?.status !== draft[row.studentId] && (
+                    <span className="tag tag-warning">
+                      Saved as {STATUSES.find((s) => s.status === server[row.studentId]?.status)?.label.toLowerCase()}
+                    </span>
+                  )}
                 </div>
                 <fieldset className="att-options">
                   <legend className="sr-only">Attendance for {row.studentName}</legend>
@@ -261,7 +264,16 @@ function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceDat
             ))}
           </ul>
 
-          <div className="sticky-bar">
+          <div className="sticky-bar" ref={bar}>
+            {/* In the bar, not below the list: the bar is on screen from
+                anywhere in the roster, the end of the page usually isn't. */}
+            {refused && (
+              <p className="form-error" role="alert">
+                {refused}
+                {conflict && " Save to use the marks shown here, or discard them to keep what's there."}
+              </p>
+            )}
+            {queued && saveError && <p className="form-error" role="alert">{saveError}</p>}
             <div role="status" aria-live="polite" style={{ fontSize: 13 }}>
               {tally.map((t) => (
                 <span key={t.status} style={{ marginRight: 12 }}>
@@ -270,11 +282,11 @@ function MarkSheet({ sessionId, data }: { sessionId: string; data: AttendanceDat
               ))}
               {dirty && <span className="tag tag-warning">Unsaved changes</span>}
             </div>
-            <button type="button" className="btn btn-primary" onClick={save} disabled={busy || (!dirty && alreadyMarked)}>
+            {/* Not `disabled`, which would lose the keyboard's place while saving. */}
+            <button type="button" className="btn btn-primary" onClick={save} aria-disabled={busy || nothingToSave}>
               {busy ? "Saving…" : queued ? "Send now" : alreadyMarked ? "Update attendance" : "Save attendance"}
             </button>
           </div>
-          {saveError && <p className="form-error" role="alert">{saveError}</p>}
         </>
       )}
     </div>

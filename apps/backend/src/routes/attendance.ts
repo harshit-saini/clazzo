@@ -1,3 +1,4 @@
+import type { Attendance } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../db.js";
@@ -14,6 +15,9 @@ const markAttendanceSchema = z.object({
       z.object({
         studentId: z.string(),
         status: z.enum(["PRESENT", "ABSENT", "LATE", "EXCUSED"]),
+        /** `markedAt` of the mark this one replaces, as last seen by whoever is saving, or null for
+         * none. It isn't replaced if it has changed since. Older versions of the app don't say. */
+        replaces: z.string().nullable().optional(),
       })
     )
     .min(1),
@@ -31,6 +35,22 @@ function staffCanAccessSession(
   if (staff.role === "OWNER") return true;
   if (staff.role !== "TEACHER") return false;
   return session.course?.teacherId === staff.userId;
+}
+
+/** One row per student on a class's roster, with a null status for anyone not marked yet. */
+function rosterRows(roster: { id: string; name: string }[], marks: Attendance[], userId: string) {
+  const marked = new Map(marks.map((a) => [a.studentId, a] as const));
+  return roster.map((student) => {
+    const mark = marked.get(student.id);
+    return {
+      studentId: student.id,
+      studentName: student.name,
+      status: mark?.status ?? null,
+      markedAt: mark?.markedAt ?? null,
+      /** Whether the person asking made this mark. */
+      mine: mark?.markedById === userId,
+    };
+  });
 }
 
 export default async function attendanceRoutes(fastify: FastifyInstance) {
@@ -60,9 +80,6 @@ export default async function attendanceRoutes(fastify: FastifyInstance) {
       return reply.code(403).send({ error: "You don't teach this class" });
     }
 
-    const roster = await rosterForSession(session);
-    const marked = new Map(session.attendance.map((a) => [a.studentId, a] as const));
-
     return {
       session: {
         date: session.date,
@@ -71,18 +88,14 @@ export default async function attendanceRoutes(fastify: FastifyInstance) {
         orgUnit: { id: session.orgUnit.id, name: session.orgUnit.name },
         course: session.course ? { id: session.course.id, name: session.course.name } : null,
       },
-      roster: roster.map((student) => ({
-        studentId: student.id,
-        studentName: student.name,
-        status: marked.get(student.id)?.status ?? null,
-        markedAt: marked.get(student.id)?.markedAt ?? null,
-      })),
+      roster: rosterRows(await rosterForSession(session), session.attendance, staff.userId),
     };
   });
 
   fastify.post("/sessions/:sessionId/attendance", async (request, reply) => {
     const { sessionId } = request.params as { sessionId: string };
-    const { records } = markAttendanceSchema.parse(request.body);
+    const body = markAttendanceSchema.parse(request.body);
+    const records = [...new Map(body.records.map((r) => [r.studentId, r])).values()];
 
     const staff = asStaff(request.user);
     const session = await prisma.classSession.findUnique({
@@ -102,29 +115,43 @@ export default async function attendanceRoutes(fastify: FastifyInstance) {
       return reply.code(400).send({ error: "One or more students are not on this session's roster" });
     }
 
-    // Only a change *to* absent triggers a guardian message — re-saving a
-    // roster (or correcting someone to present) must not re-notify.
-    const before = new Map(
-      (await prisma.attendance.findMany({ where: { classSessionId: sessionId }, select: { studentId: true, status: true } })).map(
-        (a) => [a.studentId, a.status] as const
-      )
-    );
-    const newlyAbsent = records.filter((r) => r.status === "ABSENT" && before.get(r.studentId) !== "ABSENT").map((r) => r.studentId);
+    const saved = await prisma.$transaction(async (tx) => {
+      // Saves for a class take turns, so each one is checked against what is really there.
+      const [locked] = await tx.$queryRaw<{ status: string }[]>`SELECT "status" FROM "ClassSession" WHERE "id" = ${sessionId} FOR UPDATE`;
+      if (locked?.status === "CANCELLED") return "cancelled";
+      const before = new Map(
+        (await tx.attendance.findMany({ where: { classSessionId: sessionId } })).map((a) => [a.studentId, a] as const)
+      );
+      const changes = records.filter((r) => before.get(r.studentId)?.status !== r.status);
+      const unseen = changes.some(({ studentId, replaces }) => {
+        const mark = before.get(studentId);
+        return mark && replaces !== undefined && mark.markedAt.toISOString() !== replaces;
+      });
+      if (unseen) return "changed";
 
-    await prisma.$transaction(
-      records.map((record) =>
-        prisma.attendance.upsert({
-          where: { classSessionId_studentId: { classSessionId: sessionId, studentId: record.studentId } },
-          update: { status: record.status, markedById: staff.userId, markedAt: new Date() },
-          create: {
-            classSessionId: sessionId,
-            studentId: record.studentId,
-            status: record.status,
-            markedById: staff.userId,
-          },
-        })
-      )
-    );
+      // Later than every mark before it, so `markedAt` always tells which of two is newer.
+      const latest = Math.max(0, ...[...before.values()].map((a) => a.markedAt.getTime()));
+      const mark = { markedById: staff.userId, markedAt: new Date(Math.max(Date.now(), latest + 1)) };
+      await tx.attendance.createMany({
+        data: changes
+          .filter((r) => !before.has(r.studentId))
+          .map((r) => ({ classSessionId: sessionId, studentId: r.studentId, status: r.status, ...mark })),
+      });
+      for (const status of new Set(changes.map((r) => r.status))) {
+        const studentIds = changes.filter((r) => r.status === status && before.has(r.studentId)).map((r) => r.studentId);
+        await tx.attendance.updateMany({ where: { classSessionId: sessionId, studentId: { in: studentIds } }, data: { status, ...mark } });
+      }
+      // Only a change *to* absent triggers a guardian message — re-saving a
+      // roster (or correcting someone to present) must not re-notify.
+      const newlyAbsent = changes.filter((r) => r.status === "ABSENT").map((r) => r.studentId);
+      return { newlyAbsent, marks: await tx.attendance.findMany({ where: { classSessionId: sessionId } }) };
+    });
+    if (saved === "cancelled") {
+      return reply.code(400).send({ error: "This class was cancelled." });
+    }
+    if (saved === "changed") {
+      return reply.code(409).send({ error: "Someone else has changed this class's attendance since you opened it." });
+    }
 
     await logAudit({
       actor: staff,
@@ -135,9 +162,9 @@ export default async function attendanceRoutes(fastify: FastifyInstance) {
       metadata: { count: records.length, statuses: records.map((r) => r.status) },
     });
 
-    inBackground(() => notifyAbsences(sessionId, newlyAbsent));
+    inBackground(() => notifyAbsences(sessionId, saved.newlyAbsent));
 
-    return reply.send({ marked: records.length });
+    return reply.send({ marked: records.length, roster: rosterRows(roster, saved.marks, staff.userId) });
   });
 
   // A student's attendance history across every group and subject. A

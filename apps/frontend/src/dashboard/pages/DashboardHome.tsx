@@ -294,15 +294,15 @@ function SetupChecklist({ isOwner }: { isOwner: boolean }) {
       <p className="text-muted" style={{ marginBottom: 24, maxWidth: 520 }}>
         Welcome to Clazzo! Here's the order that gets you up and running fastest.
       </p>
-      <ol className="stack" style={{ listStyle: "none", padding: 0, margin: 0, maxWidth: 560 }}>
+      <ol className="setup-steps">
         {steps.map((step, i) => (
-          <li key={step.to} className="card card-md list-row">
+          <li key={step.to} className="setup-step">
             <span className="step-dot" aria-hidden="true">{i + 1}</span>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontFamily: "var(--font-heading)", fontSize: 16.5, marginBottom: 2 }}>{step.title}</div>
-              <p className="text-muted" style={{ margin: 0, fontSize: 13 }}>{step.body}</p>
+            <div>
+              <h2 className="setup-step-title">{step.title}</h2>
+              <p className="setup-step-body">{step.body}</p>
             </div>
-            <Link to={step.to} className="btn btn-secondary" style={{ flexShrink: 0 }}>
+            <Link to={step.to} className="btn btn-secondary">
               {step.label}
             </Link>
           </li>

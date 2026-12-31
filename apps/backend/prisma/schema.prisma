@@ -184,6 +184,7 @@ model OrgUnit {
   scheduleSlots ScheduleSlot[]
   sessions      ClassSession[]
   invoices      FeeInvoice[]
+  feeInvoices   FeeInvoice[]   @relation("InvoiceFee")
   feeStructure  FeeStructure?
 
   @@index([instituteId, isActive])
@@ -463,19 +464,24 @@ enum InvoiceStatus {
 /// A specific amount owed by a specific student, independent of the fee
 /// structure template so one-off charges/discounts are representable.
 model FeeInvoice {
-  id        String        @id @default(cuid())
-  studentId String
-  student   Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  orgUnitId String?
-  orgUnit   OrgUnit?      @relation(fields: [orgUnitId], references: [id])
-  amount    Decimal       @db.Decimal(10, 2)
-  dueDate   DateTime
-  status    InvoiceStatus @default(PENDING)
-  notes     String?
-  /// "YYYY-MM" for invoices produced by bulk generation, so re-running the
-  /// same month can skip students who already have one. Null for one-offs.
-  period    String?
-  createdAt DateTime      @default(now())
+  id           String        @id @default(cuid())
+  studentId    String
+  student      Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  orgUnitId    String?
+  orgUnit      OrgUnit?      @relation(fields: [orgUnitId], references: [id])
+  /// The group whose fee this charges, which can be a parent of `orgUnit`.
+  /// Null for one-offs, amounts entered by hand and older invoices.
+  feeOrgUnitId String?
+  feeOrgUnit   OrgUnit?      @relation("InvoiceFee", fields: [feeOrgUnitId], references: [id])
+  amount       Decimal       @db.Decimal(10, 2)
+  dueDate      DateTime
+  status       InvoiceStatus @default(PENDING)
+  notes        String?
+  /// "YYYY-MM" for invoices produced by bulk generation, so billing the same
+  /// month again, from this group or one above or inside it, can skip students
+  /// who already have one. Null for one-offs.
+  period       String?
+  createdAt    DateTime      @default(now())
 
   /// The current online payment link (Razorpay) for this invoice, and the
   /// balance it was created for — a new link is made when the balance changes.

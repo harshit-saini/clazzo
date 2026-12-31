@@ -5,6 +5,16 @@ export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
 
+/** Who the stored sign-in belongs to: it changes for every open tab at once. */
+export function tokenUserId(): string | null {
+  try {
+    const payload = getToken()!.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return (JSON.parse(atob(payload)) as { userId?: string }).userId ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function setToken(token: string | null) {
   if (token) localStorage.setItem(TOKEN_KEY, token);
   else localStorage.removeItem(TOKEN_KEY);
@@ -19,6 +29,13 @@ export function setToken(token: string | null) {
 let onUnauthorized: (() => void) | null = null;
 export function setUnauthorizedHandler(handler: (() => void) | null) {
   onUnauthorized = handler;
+}
+
+// AuthContext also listens here, so the "can't reach Clazzo" banner goes away
+// as soon as any request gets through again.
+let onReached: (() => void) | null = null;
+export function setReachedHandler(handler: (() => void) | null) {
+  onReached = handler;
 }
 
 export class ApiError extends Error {
@@ -43,14 +60,19 @@ export class ApiError extends Error {
 interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
+  /** Give up after this long, as if the server couldn't be reached. */
+  timeoutMs?: number;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const token = getToken();
+  const abort = new AbortController();
+  if (options.timeoutMs) setTimeout(() => abort.abort(), options.timeoutMs);
 
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
+      signal: abort.signal,
       method: options.method ?? "GET",
       headers: {
         ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -65,6 +87,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     throw new ApiError(0, "Can't reach the server. Check your connection and try again.");
   }
 
+  if (res.ok) onReached?.();
   if (res.status === 204) return undefined as T;
 
   const contentType = res.headers.get("content-type") ?? "";
@@ -136,8 +159,9 @@ async function download(path: string, fallbackName: string): Promise<void> {
 
 export const api = {
   download,
-  get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, body?: unknown) => request<T>(path, { method: "POST", body }),
+  get: <T>(path: string, options?: Pick<RequestOptions, "timeoutMs">) => request<T>(path, options),
+  post: <T>(path: string, body?: unknown, options?: Pick<RequestOptions, "timeoutMs">) =>
+    request<T>(path, { method: "POST", body, ...options }),
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: "PATCH", body }),
   put: <T>(path: string, body?: unknown) => request<T>(path, { method: "PUT", body }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
